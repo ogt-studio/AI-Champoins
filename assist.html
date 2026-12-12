@@ -398,9 +398,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=c40f3116', location.href).href;
+    const url = new URL('bundle.json?v=c41e2680', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=c40f3116');
+      const w = new Worker('pyworker.js?v=c41e2680');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -1284,9 +1284,22 @@ const RESID = [
   { k: 'grassy', ja: 'グラスフィールド', frac: 1 / 16, eot: true }, { k: 'poisonheal', ja: 'ポイズンヒール', frac: 1 / 8, eot: true },
   { k: 'brn', ja: 'やけど', frac: -1 / 16, eot: true }, { k: 'psn', ja: 'どく', frac: -1 / 8, eot: true }, { k: 'tox', ja: 'もうどく', frac: -1 / 16, eot: true },
   { k: 'sand', ja: 'すなあらし', frac: -1 / 16, eot: true }, { k: 'leech', ja: 'やどりぎのタネ', frac: -1 / 8, eot: true },
-  { k: 'heal', ja: '回復技', frac: 1 / 2, eot: false }, { k: 'sitrus', ja: 'オボンのみ', frac: 1 / 4, eot: false },
-  { k: 'lifeorb', ja: 'いのちのたま', frac: -1 / 10, eot: false }, { k: 'helmet', ja: 'ゴツゴツメット', frac: -1 / 6, eot: false },
-  { k: 'roughskin', ja: 'さめはだ・てつのトゲ', frac: -1 / 8, eot: false }];
+  { k: 'heal', ja: '回復技', frac: 1 / 2, eot: false, mine: true }, { k: 'sitrus', ja: 'オボンのみ', frac: 1 / 4, eot: false },
+  { k: 'lifeorb', ja: 'いのちのたま', frac: -1 / 10, eot: false, mine: true }, { k: 'helmet', ja: 'ゴツゴツメット', frac: -1 / 6, eot: false, mine: true, per: true },
+  { k: 'roughskin', ja: 'さめはだ・てつのトゲ', frac: -1 / 8, eot: false, mine: true, per: true }];
+/* 当たった回数。連続技でなければ 1。分からなければ null（回数が固定の技は、その回数が初めから選ばれる） */
+function hitsOf(r, s) {
+  const n = moveJa(r, s), v = r[s === 'me' ? 'myHits' : 'oppHits'];
+  if (!MULTI().has(n)) return 1;
+  if (v !== '') return +v;
+  return ((R.meta && R.meta.hit_sure) || []).includes(n) ? R.meta.hit_max[n] : null;
+}
+/* 接触技が当たった（反撃を受けうる）。ぼうごパット・えんかくは受けない */
+function touched(r, f, s) {
+  if (f.hit[OTHER[s]] === null || !moveIn(r, s, 'contact') || hitsOf(r, s) === 0) return false;
+  const info = monInfo(s, f.A[s]);
+  return info.item !== 'ぼうごパット' && info.ability !== 'えんかく';
+}
 const moveIn = (r, s, key) => { const n = moveJa(r, s); return !!n && ((R.meta && R.meta[key]) || []).includes(n); };
 function monInfo(s, i) {
   const m = monOf(s, i);
@@ -1307,21 +1320,22 @@ function residuals(r, f, s, i) {      // このポケモンに当てはまりう
   const status = i === f.A[s] ? r.before[s + '_status'] : (monOf(s, i).status || '');
   const has = t => types.includes(t), poisonHeal = info.ability === 'ポイズンヒール', magicGuard = info.ability === 'マジックガード';
   const d = f.hit[o];                       // このポケモンの技が当たった相手
-  const contact = f.hit[o] !== null && moveIn(r, s, 'contact'), dInfo = d !== null ? monInfo(o, d) : null;
+  const contact = i === f.A[s] && touched(r, f, s), dInfo = d !== null ? monInfo(o, d) : null, user = i === f.A[s], times = hitsOf(r, s);
   const auto = {
     leftovers: info.item === 'たべのこし', sludge: info.item === 'くろいヘドロ' && has('Poison'),
     grassy: field.terrain === 'Grassy' && !has('Flying') && info.ability !== 'ふゆう', poisonheal: poisonHeal && (status === 'psn' || status === 'tox'),
     brn: status === 'brn' && !magicGuard, psn: status === 'psn' && !poisonHeal && !magicGuard, tox: status === 'tox' && !poisonHeal && !magicGuard,
     sand: field.weather === 'Sand' && types.length > 0 && !has('Rock') && !has('Ground') && !has('Steel') && !magicGuard,
-    heal: moveIn(r, s, 'heal'), lifeorb: info.item === 'いのちのたま' && f.hit[o] !== null && !magicGuard,
+    heal: user && moveIn(r, s, 'heal'), lifeorb: user && info.item === 'いのちのたま' && f.hit[o] !== null && !magicGuard,
     helmet: contact && dInfo.item === 'ゴツゴツメット' && !magicGuard, roughskin: contact && ['さめはだ', 'てつのトゲ'].includes(dInfo.ability) && !magicGuard };
-  return RESID.map(x => Object.assign({}, x, { auto: !!auto[x.k], on: r[s].src[x.k] === undefined ? !!auto[x.k] : r[s].src[x.k] }));
+  return RESID.map(x => Object.assign({}, x, { auto: !!auto[x.k], times: x.per ? (times === null ? 1 : times) : 1,
+    on: (x.per && !contact) || (x.mine && !user) ? false : r[s].src[x.k] === undefined ? !!auto[x.k] : r[s].src[x.k] }));
 }
 function residSum(r, f, s, i) {       // 差し引く量の合計（自分は実数、相手は%）。引っ込んだポケモンには、ターン終了時の分は起きない
   const max = monMax(s, i), toxN = r[s].toxN || toxTurns(s, i);
   return residuals(r, f, s, i).filter(x => x.on && (!x.eot || i === f.end[s])).reduce((sum, x) => {
     const one = s === 'me' ? Math.max(1, Math.floor(max * Math.abs(x.frac))) : 100 * Math.abs(x.frac);
-    return sum + Math.sign(x.frac) * one * (x.k === 'tox' ? toxN : 1);
+    return sum + Math.sign(x.frac) * one * (x.k === 'tox' ? toxN : x.times);
   }, 0);
 }
 function sideValues(r, f, s) {       // 当たった相手と、その前・直後・ターン終了時のHP
@@ -1360,22 +1374,42 @@ function renderResult() {
   const enter = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); confirmResult(); } };
   const tg = (label, on, fn) => h('button', { type: 'button', class: 'tg' + (on ? ' on' : ''), onclick: fn }, label);
   // ---- 技
+  const shape = n => [PIVOT().has(n), multi.has(n), ((R.meta && R.meta.contact) || []).includes(n)].join();      // 入力欄の形が変わる技の性質
+  const drawn = shape(moveJa(r, 'opp'));
   const myOpts = [['', '（選んでください）']].concat(m.moves.map((mv, k) => [mv, m.moves_ja[k]]), [['__sw', '交代した（技を使わず）'], ['__none', '動けなかった・技を使わなかった']]);
   const mySel = selectOf(myOpts, r.myKind === 'switch' ? '__sw' : r.myKind === 'none' ? '__none' : r.myMove, v => {
-    r.myKind = v === '__sw' ? 'switch' : v === '__none' ? 'none' : 'move'; r.myMove = r.myKind === 'move' ? v : ''; redraw('rMyMove'); }, { id: 'rMyMove' });
-  const myHits = multi.has(moveJa(r, 'me')) ? f2('当たった回数', selectOf([['', '分からない']].concat([2, 3, 4, 5].map(v => [v, v + '回'])), r.myHits, v => { r.myHits = v; })) : '';
+    r.myKind = v === '__sw' ? 'switch' : v === '__none' ? 'none' : 'move'; r.myMove = r.myKind === 'move' ? v : ''; r.myHits = ''; delete r.me.src.helmet; delete r.me.src.roughskin; redraw('rMyMove'); }, { id: 'rMyMove' });
   const oEl = h('input', { type: 'text', id: 'rOppMove', placeholder: '技名を入れて Enter', value: r.oppMove, autocomplete: 'off', disabled: r.oppKind !== 'move',
-    oninput: e => { r.oppMove = e.target.value; },
-    onchange: () => { if (PIVOT().has(resolveMove(r.oppMove) || '')) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
-  const oAc = autocomplete(oEl, () => (R.meta ? R.meta.moves : []), v => { r.oppMove = v; redraw('rOppHit'); });
+    oninput: e => { r.oppMove = e.target.value; r.oppHits = ''; },
+    onchange: () => { if (shape(resolveMove(r.oppMove) || '') !== drawn) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
+  const oAc = autocomplete(oEl, () => (R.meta ? R.meta.moves : []), v => { r.oppMove = v; r.oppHits = ''; redraw('rOppHit'); });
   oAc.classList.add('grow');
   const seen = o.moves.filter(x => x.trim());
-  const oppHits = multi.has(moveJa(r, 'opp')) ? f2('当たった回数', selectOf([['', '分からない']].concat([2, 3, 4, 5].map(v => [v, v + '回'])), r.oppHits, v => { r.oppHits = v; })) : '';
-  const myRow = h('div', { class: 'rrow' }, f2('使った技', mySel), myHits);
-  const oppRow = h('div', { class: 'rrow' }, f2('使った技（見えた技から選べます）', oAc, 'div'), oppHits);
-  const chipRow = h('div', { class: 'rrow' }, seen.map(mv => tg(mv, r.oppKind === 'move' && nk(r.oppMove) === nk(mv), () => { r.oppKind = 'move'; r.oppMove = mv; redraw('rOppHit'); })),
+  const myRow = h('div', { class: 'rrow' }, f2('使った技', mySel));
+  const oppRow = h('div', { class: 'rrow' }, f2('使った技（見えた技から選べます）', oAc, 'div'));
+  const chipRow = h('div', { class: 'rrow' }, seen.map(mv => tg(mv, r.oppKind === 'move' && nk(r.oppMove) === nk(mv), () => { r.oppKind = 'move'; r.oppMove = mv; r.oppHits = ''; redraw('rOppHit'); })),
     tg('交代した（技を使わず）', r.oppKind === 'switch', () => { r.oppKind = r.oppKind === 'switch' ? 'move' : 'switch'; if (r.oppKind !== 'move') r.oppMove = ''; redraw('rOppIn'); }),
     tg('動けなかった・使わなかった', r.oppKind === 'none', () => { r.oppKind = r.oppKind === 'none' ? 'move' : 'none'; if (r.oppKind !== 'move') r.oppMove = ''; redraw(); }));
+  // ---- 連続技の当たった回数と、接触の反撃（ゴツゴツメット・さめはだ）
+  const hitRow = s => {
+    const n = moveJa(r, s); if (!multi.has(n)) return '';
+    const max = (R.meta.hit_max || {})[n] || 5, cur = hitsOf(r, s), key = s === 'me' ? 'myHits' : 'oppHits';
+    return h('div', { class: 'rrow', id: s === 'me' ? 'rMeHits' : 'rOppHits' }, h('span', { class: 'rklab' }, '当たった回数'),
+      Array.from({ length: max }, (_, k) => k + 1).map(v => tg(v + '回', cur === v, () => { r[key] = String(v); redraw(); })),
+      tg('外れた', cur === 0, () => { r[key] = '0'; redraw(); }),
+      cur === null ? h('span', { class: 'note wrn' }, '回数を選ぶと、ダメージを推定に使えます。') : '');
+  };
+  const recoilRow = s => {
+    if (!touched(r, f, s)) return '';
+    const A = f.A[s], max = monMax(s, A), times = hitsOf(r, s);
+    const list = residuals(r, f, s, A).filter(z => z.per);
+    const one = z => s === 'me' ? Math.max(1, Math.floor(max * Math.abs(z.frac))) : Math.round(Math.abs(z.frac) * 100);
+    const unit = s === 'me' ? '' : '%';
+    const label = z => z.ja + (times === null ? '（1回ごとに −' + one(z) + unit + '）' : times > 1 ? ' −' + (s === 'me' ? one(z) * times : Math.round(Math.abs(z.frac) * times * 100)) + unit + '（' + times + '回分）' : ' −' + one(z) + unit);
+    return h('div', { class: 'rrow', id: s === 'me' ? 'rMeRecoil' : 'rOppRecoil' }, h('span', { class: 'rklab' }, '接触の反撃を受けた'),
+      list.map(z => tg(label(z), z.on, () => { r[s].src[z.k] = !z.on; redraw(); })),
+      h('span', { class: 'note' }, s === 'me' ? '受けていたら押してください。相手の持ち物・特性としても登録します。' : '受けていたら押してください。'));
+  };
   // ---- 交代（出てきたポケモン）
   const inRow = s => {
     if (!switching(r, s)) return '';
@@ -1404,7 +1438,7 @@ function renderResult() {
     endEl = num(v.Y, v.end, n => { x.end = n; }, id + 'End', 'ターン終了時のHP');
     out.push(h('div', { class: 'rrow' }, f2('ターン終了時のHP（' + monName(s, v.Y) + '）', wrap(endEl, v.Y))));
     // 技以外の増減: 当たった側（引っ込んだ場合も含む）か、場に残った側に当てはまるもの
-    const who = v.t === null ? v.Y : v.t, list = residuals(r, f, s, who).filter(z => !z.eot || who === v.Y);
+    const who = v.t === null ? v.Y : v.t, list = residuals(r, f, s, who).filter(z => (!z.eot || who === v.Y) && !z.per && (!z.mine || who === v.A));
     const shown = list.filter(z => z.auto || r[s].src[z.k] !== undefined), rest = list.filter(z => !shown.includes(z));
     const amount = z => { const sg = z.frac > 0 ? '＋' : '−', a = Math.abs(z.frac); return sg + (s === 'me' ? Math.max(1, Math.floor(monMax(s, who) * a)) : Math.round(a * 100) + '%'); };
     out.push(h('div', { class: 'rrow' }, h('span', { class: 'rklab' }, '技以外の増減'),
@@ -1449,8 +1483,8 @@ function renderResult() {
         h('input', { type: 'radio', name: 'rOrder', checked: r.order === v, onchange: () => { r.order = v; redraw(); } }), n)),
       h('span', { class: 'note' + (f.needOrder && !r.order ? ' wrn' : '') }, f.needOrder ? '交代技があるので、順番で当たる相手が変わります。必ず選んでください。' : '同じ優先度の技どうしなら、相手の素早さの手がかりになります。')),
     h('div', { class: 'rgrid' },
-      h('div', { class: 'rside rs-me' }, h('h3', {}, '自分: ' + m.species_ja), myRow, inRow('me'), hpRows('me')),
-      h('div', { class: 'rside rs-opp' }, h('h3', {}, '相手: ' + o.name), oppRow, chipRow, inRow('opp'), hpRows('opp'))),
+      h('div', { class: 'rside rs-me' }, h('h3', {}, '自分: ' + m.species_ja), myRow, hitRow('me'), recoilRow('me'), inRow('me'), hpRows('me')),
+      h('div', { class: 'rside rs-opp' }, h('h3', {}, '相手: ' + o.name), oppRow, chipRow, hitRow('opp'), recoilRow('opp'), inRow('opp'), hpRows('opp'))),
     dtl('rdet', '詳細（急所・メガシンカ・ダメージが分からないとき）', h('div', { class: 'bx' },
       chk('自分の技が急所に当たった', 'myCrit'), chk('相手の技が急所に当たった', 'oppCrit'),
       m.mega_name && !m.mega_done ? chk('自分がこのターンにメガシンカした', 'megaMe') : '', !o.mega_done ? chk('相手がこのターンにメガシンカした', 'megaOpp') : '',
@@ -1490,13 +1524,20 @@ function confirmResult() {
   const next = {};
   SIDES.forEach(s => { next[s] = V[s].end <= 0 && r[s].next !== '' ? +r[s].next : null; });
   if (next.opp !== null && !S.opp[next.opp].seen && S.opp.filter((x, i) => x.seen || i === inOpp).length >= 3) { toast('相手の選出は3匹までです。'); return; }
+  // 接触の反撃。回数が分からないと量が決まらない
+  const recoil = {};
+  for (const s of SIDES) {
+    recoil[s] = touched(r, f, s) ? residuals(r, f, s, f.A[s]).filter(x => x.per && x.on).map(x => x.k) : [];
+    if (recoil[s].length && hitsOf(r, s) === null) { renderResult(); toast((s === 'me' ? '自分' : '相手') + 'の技の「当たった回数」を選んでください。'); return; }
+  }
+  const hitsRec = s => MULTI().has(moveJa(r, s)) ? hitsOf(r, s) : null;
   const rec = ({ turn: r.turn, my_idx: r.meIdx, opp_name: o.name, my_move: myMove, opp_move: oppJa,
     order: (myMove && oppJa) ? r.order : '', my_kind: r.myKind, opp_kind: r.oppKind,
     me_start_hp: r.before.me_hp, opp_start_pct: r.before.opp_pct,
     me_next: next.me, opp_next: next.opp === null ? '' : S.opp[next.opp].name,
     me_target: tm.idx, opp_target: to.mon.name, me_hp: tm.hp, opp_pct: to.hp, me_in: inMe, opp_in: inOpp === null ? '' : S.opp[inOpp].name,
     me_target_status: tm.status, me_target_boosts: tm.boosts, me_target_mega: tm.mega, opp_target_status: to.status, opp_target_boosts: to.boosts, opp_target_mega: to.mega,
-    my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: r.myHits ? +r.myHits : null, opp_hits: r.oppHits ? +r.oppHits : null,
+    my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: hitsRec('me'), opp_hits: hitsRec('opp'), my_recoil: recoil.me, opp_recoil: recoil.opp,
     skip_dmg_to_me: r.skipMe || tm.unknown || !!V.me.why, skip_dmg_to_opp: r.skipOpp || to.unknown || !!V.opp.why, opp_approx: V.opp.derived,
     me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: r.before.field,
     me_mega: r.before.me_mega || r.megaMe, opp_mega: r.before.opp_mega || r.megaOpp,
@@ -1509,6 +1550,14 @@ function confirmResult() {
     const names = o.moves.filter(x => x.trim());
     if (names.length < 4) o.moves = padMoves(names.concat([oppJa])); else toast('相手の見えた技が4つあるので、「' + oppJa + '」は見えた技に足していません（型の推定には使います）。');
   }
+  // 反撃を受けたなら、当たった相手の持ち物・特性が分かる
+  const learned = [];
+  if (recoil.me.length) {
+    const T = S.opp[f.hit.opp];
+    if (recoil.me.includes('helmet') && !(T.item || '').trim() && !T.item_gone) { T.item = 'ゴツゴツメット'; learned.push(T.name + 'の持ち物をゴツゴツメットにしました'); }
+    const sp = ((R.meta && R.meta.species) || []).find(x => x.ja === T.name);
+    if (recoil.me.includes('roughskin') && !(T.ability || '').trim() && sp && sp.recoil_ability) { T.ability = sp.recoil_ability; learned.push(T.name + 'の特性を' + sp.recoil_ability + 'にしました'); }
+  }
   const setHp = (s, i, v) => { if (s === 'me') S.me[i].hp = v; else S.opp[i].hp_pct = v; };
   bt.turn += 1; S.me.forEach(x => { x.fresh = false; }); S.opp.forEach(x => { x.fresh = false; });
   const gone = [], out = [];
@@ -1516,7 +1565,9 @@ function confirmResult() {
     const v = V[s], A = monOf(s, v.A), Y = monOf(s, v.Y);
     if (v.Y === v.A) setHp(s, v.A, v.end);
     else {
-      if (v.t === v.A) setHp(s, v.A, v.hit);      // 技を受けてから引っ込んだ
+      // 引っ込むポケモン: 技を受けた分と、自分の技の反撃などを引く
+      const own = residSum(r, f, s, v.A), left = v.t === v.A ? v.hit : (s === 'me' ? r.before.me_hp : r.before.opp_pct);
+      if (v.t === v.A || own) setHp(s, v.A, Math.max(0, Math.min(monMax(s, v.A), Math.round(left + own))));
       A.boosts = {}; if (s === 'me') A.locked = '';
       setHp(s, v.Y, v.end); Y.boosts = {}; Y.fresh = true;
       if (s === 'me') { bt.active = v.Y; bt.brought = bt.brought || []; if (!bt.brought.includes(v.Y)) bt.brought.push(v.Y); }
@@ -1535,8 +1586,9 @@ function confirmResult() {
     }
   });
   R.res = null; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
+  if (learned.length) renderOpp();
   renderBattle(); touch(); runInfer();
-  toast(gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。' + (out.length ? out.join('。') + '（反映済み）。' : '') + '状態・ランクを直してから「推奨を出す」。');
+  toast((learned.length ? learned.join('。') + '。' : '') + (gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。' + (out.length ? out.join('。') + '（反映済み）。' : '') + '状態・ランクを直してから「推奨を出す」。'));
   if (gone.length) focusId(V.me.end <= 0 && next.me === null ? 'bMeAct' : 'bOppAct');
   else if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
 }
@@ -1589,12 +1641,17 @@ function renderLog() {
   if (!hist.length) { box.append(h('div', { class: 'mute', style: 'margin-top:6px' }, 'まだありません。「ターンの結果を入れる」で最初のターンを入れてください。')); return; }
   if (!I || !I.log) { box.append(h('div', { class: 'mute', style: 'margin-top:6px' }, I && I.error ? '× ' + I.error : '計算中…')); return; }
   const L = I.log.slice().reverse();
+  const extra = (t, k) => {       // 急所・当たった回数・接触の反撃
+    const n = (t.hits || [])[k], rc = ((t.recoil || [])[k] || []).map(x => x === 'helmet' ? 'ゴツゴツメット' : 'さめはだ・てつのトゲ');
+    const parts = [t.crit[k] ? '急所' : '', n == null ? '' : n === 0 ? '外れた' : n + '回当たり', rc.length ? rc.join('・') + 'の反撃あり' : ''].filter(Boolean);
+    return parts.length ? '（' + parts.join('、') + '）' : '';
+  };
   L.forEach((t, k) => {
     const hpTxt = (a, unit) => a ? a[0] + ' → ' + a[1] + unit + '（' + (a[0] - a[1] >= 0 ? '−' : '＋') + Math.abs(a[0] - a[1]) + unit + '）' : '';
     const el = h('div', { class: 'lt' }, h('h3', {}, 'ターン' + t.turn, t.order ? h('span', { class: 'note', style: 'font-weight:400' }, '先に動いたのは ' + (t.order === 'me' ? '自分' : '相手')) : '',
       t.reco ? h('span', { class: 'note', style: 'font-weight:400' }, 'そのときの推奨: ' + t.reco.label + '（' + wp(t.reco.value) + '%）') : ''));
-    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + (t.crit[1] ? '（急所）' : '') + ' → 自分の' + (t.me_target_ja || t.me_ja) + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など', t.opp_in_ja ? '　／ ' + t.opp_in_ja + 'に交代' : '', t.me_next_ja ? '　／ 倒れて ' + t.me_next_ja + ' を出した' : ''));
-    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + (t.crit[0] ? '（急所）' : '') + ' → 相手の' + (t.opp_target_ja || t.opp_ja) + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など', t.me_in_ja ? '　／ ' + t.me_in_ja + 'に交代' : '', t.opp_next_ja ? '　／ 倒れて ' + t.opp_next_ja + ' を出した' : ''));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + extra(t, 1) + ' → 自分の' + (t.me_target_ja || t.me_ja) + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など', t.opp_in_ja ? '　／ ' + t.opp_in_ja + 'に交代' : '', t.me_next_ja ? '　／ 倒れて ' + t.me_next_ja + ' を出した' : ''));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + extra(t, 0) + ' → 相手の' + (t.opp_target_ja || t.opp_ja) + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など', t.me_in_ja ? '　／ ' + t.me_in_ja + 'に交代' : '', t.opp_next_ja ? '　／ 倒れて ' + t.opp_next_ja + ' を出した' : ''));
     t.events.forEach((ev, i) => {
       const o = ev.only || {}, g = ev.grid;
       const why = [];
