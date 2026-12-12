@@ -476,7 +476,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 <body>
 <div class="top"><div class="in"><h1>Champions Tools</h1>
   <nav class="tabs"><button data-tab="calc" id="tab-calc">ダメージ計算</button><button data-tab="party" id="tab-party">パーティ構築</button><button data-tab="ai" id="tab-ai">AI相談</button><button data-tab="log" id="tab-log">対戦記録</button><button data-tab="assist" id="tab-assist">AI推奨</button></nav>
-  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/12 23:35</span></div></div>
+  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 00:22</span></div></div>
 <div class="view" id="v-calc" hidden>
 <div class="vbar"><span class="t">ダメージ計算</span><span class="sp"></span>
   <button id="apreset" title="左右の能力ポイントを全て0に">能力P 全て0</button>
@@ -647,7 +647,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 #v-log .blhide{display:none}
 </style>
 <style>#v-assist iframe{width:100%;border:0;display:block;background:transparent}</style>
-<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=6d8fd019" title="AI推奨（選出・ターンの推奨）"></iframe></div>
+<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=74378787" title="AI推奨（選出・ターンの推奨）"></iframe></div>
 <script>
 (function(){
   var fr=document.getElementById('assistFrame');
@@ -1900,9 +1900,9 @@ $('#bl-res').addEventListener('click',e=>{const b=e.target.closest('button');if(
 function addTurn(d={}){const tr=el('tr'),n=$('#bl-turnTable tbody').children.length+1;
   const mk=(l,ph,v)=>{const i=field(l,ph);i.value=v||'';return i;};
   [el('span',{textContent:n}),mk('species','自分の場',d.myActive),mk('moves','わざ/交代:名前',d.myAction),mk('species','相手の場',d.oppActive),mk('moves','わざ/交代:名前',d.oppAction)].forEach(c=>tr.append(el('td',{},[c])));
-  $('#bl-turnTable tbody').append(tr);}
+  tr._extra=d;$('#bl-turnTable tbody').append(tr);}
 $('#bl-addTurn').onclick=()=>addTurn();
-const readTurns=()=>[...$('#bl-turnTable tbody').children].map((tr,i)=>{const v=[...tr.querySelectorAll('input')].map(x=>x.value.trim());return{turn:i+1,myActive:v[0],myAction:v[1],oppActive:v[2],oppAction:v[3]};}).filter(t=>t.myActive||t.myAction||t.oppActive||t.oppAction);
+const readTurns=()=>[...$('#bl-turnTable tbody').children].map((tr,i)=>{const v=[...tr.querySelectorAll('input')].map(x=>x.value.trim());return Object.assign({},tr._extra,{turn:i+1,myActive:v[0],myAction:v[1],oppActive:v[2],oppAction:v[3]});}).filter(t=>t.myActive||t.myAction||t.oppActive||t.oppAction);
 const uid=()=>'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function collect(){
   const me=meNow(),oppT=names(oppInputs),mySel=st.mySel.map(i=>me.team[i]).filter(Boolean),oppSel=st.oppSel.map(i=>oppT[i]).filter(Boolean);

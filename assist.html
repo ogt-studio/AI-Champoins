@@ -296,7 +296,6 @@ button.tg.on{background:var(--accent);color:var(--accent-ink);border-color:var(-
     <p class="mute">自分6匹・相手6匹がそろったら押してください。数秒かかります。値は<b>自作ボットの物差しでの勝ちやすさ</b>で、人間の上位に対する強さは未検証です。</p>
     <div class="row">
       <button class="btn pri" id="selRun">選出を推奨する</button>
-      <label>精度 <select id="selQ"><option value="1">速い</option><option value="2">ふつう</option><option value="3" selected>ていねい</option><option value="4">とても丁寧</option></select></label>
       <button class="btn" id="selRe" disabled>別の乱数で計算し直す</button>
       <button class="btn" data-oppclear title="相手の6匹の入力と、いまの選出の推奨を消します">相手の6匹を全部消す</button>
       <span id="selState" class="mute"></span>
@@ -425,9 +424,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=6d8fd019', location.href).href;
+    const url = new URL('bundle.json?v=74378787', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=6d8fd019');
+      const w = new Worker('pyworker.js?v=74378787');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -929,9 +928,9 @@ async function runSelect(reseed) {
   if (reseed) selSeed += 1;
   R.selBusy = true; btn.disabled = true; $('#selRe').disabled = true; err.replaceChildren(); st.textContent = '計算中…（数秒かかります）';
   try {
-    const j = await api('/api/select', { me: S.me, opp: S.opp.map(o => ({ name: o.name })), quality: +$('#selQ').value, seed: selSeed });
+    const j = await api('/api/select', { me: S.me, opp: S.opp.map(o => ({ name: o.name })), seed: selSeed });
     if (j.errors.length) { j.errors.forEach(e => err.append(h('div', { class: 'err' }, '× ' + e))); st.textContent = ''; }
-    else { R.rec = j; R.recStale = false; st.textContent = j.elapsed + '秒で計算しました（精度: ' + j.quality_name + '）'; renderSelect(); $('#selRe').disabled = false; }
+    else { R.rec = j; R.recStale = false; st.textContent = j.elapsed + '秒で計算しました'; renderSelect(); $('#selRe').disabled = false; }
   } catch (e) { err.append(h('div', { class: 'err' }, '× ' + e.message)); st.textContent = ''; }
   R.selBusy = false; btn.disabled = false;
 }
@@ -1106,6 +1105,26 @@ const SPK = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 function enOf(cat, ja) {      // 日本語名 → 英語名（辞書に無ければ空）。集計は英語名を使う
   const m = (R.meta && R.meta[cat]) || [], x = ja && m.find(y => y.ja === ja); return x ? x.en : '';
 }
+/* 1ターンぶんの、HPの変化・推奨・計算の条件。あとで「計算と実際のダメージが合っているか」と振り返りに使う。無いものは入れない */
+function turnDetail(r) {
+  const me = S.me, ja = i => (me[i] || {}).species_ja || '', out = {};
+  const max = i => (me[i] ? hpMax(me[i]) : null);
+  if (r.order) out.first = r.order;
+  if (r.opp_move && r.me_hp && r.me_hp[0] !== r.me_hp[1]) out.hit_me = { name: ja(r.me_target), from: r.me_hp[0], to: r.me_hp[1], max: max(r.me_target) };    // 相手の技を受けた自分のHP（実数）
+  if (r.my_move && r.opp_pct && r.opp_pct[0] !== r.opp_pct[1]) out.hit_opp = { name: r.opp_target || '', from: r.opp_pct[0], to: r.opp_pct[1] };                  // 自分の技を受けた相手のHP（%）
+  if (r.me_end) out.end_me = { name: ja(r.me_end.idx), hp: r.me_end.hp, max: max(r.me_end.idx) };
+  if (r.opp_end) out.end_opp = { name: r.opp_end.name, pct: r.opp_end.pct };
+  if (r.reco) out.reco = r.reco;
+  const cond = {};
+  ['me_boosts', 'opp_boosts'].forEach(k => { if (r[k] && Object.values(r[k]).some(Boolean)) cond[k] = r[k]; });
+  ['me_status', 'opp_status', 'my_crit', 'opp_crit', 'my_hits', 'opp_hits', 'me_mega', 'opp_mega'].forEach(k => { if (r[k]) cond[k] = r[k]; });
+  const field = Object.fromEntries(Object.entries(r.field || {}).filter(([, v]) => v && (typeof v !== 'object' || Object.values(v).some(Boolean))));
+  if (Object.keys(field).length) cond.field = field;
+  if (r.skip_dmg_to_me) cond.unsure_hit_me = true;       // ダメージの数字が、計算の確認には使えない
+  if (r.skip_dmg_to_opp) cond.unsure_hit_opp = true;
+  if (Object.keys(cond).length) out.cond = cond;
+  return out;
+}
 function buildBattleRecord(o) {
   const bt = S.battle, hist = bt.history || [], me = S.me, oppN = x => (x && x.name || '').trim();
   const meJa = i => (me[i] || {}).species_ja || '';
@@ -1124,8 +1143,8 @@ function buildBattleRecord(o) {
   const mvJa = (r) => { const m = me[r.my_idx]; if (!r.my_move || !m) return r.my_move || ''; const k = m.moves.indexOf(r.my_move); return k >= 0 ? m.moves_ja[k] : r.my_move; };
   const nextMe = k => hist[k + 1] ? meJa(hist[k + 1].my_idx) : meJa(bt.active);
   const nextOpp = k => hist[k + 1] ? (hist[k + 1].opp_name || '').trim() : oppN(S.opp[bt.oppActive]);
-  const turnsLog = hist.map((r, k) => ({ turn: r.turn, myActive: meJa(r.my_idx), myAction: r.my_kind === 'switch' ? '交代:' + (r.me_in == null ? nextMe(k) : meJa(r.me_in)) : mvJa(r),
-    oppActive: (r.opp_name || '').trim(), oppAction: r.opp_kind === 'switch' ? '交代:' + (r.opp_in || nextOpp(k)) : (r.opp_move || '') }));
+  const turnsLog = hist.map((r, k) => Object.assign({ turn: r.turn, myActive: meJa(r.my_idx), myAction: r.my_kind === 'switch' ? '交代:' + (r.me_in == null ? nextMe(k) : meJa(r.me_in)) : mvJa(r),
+    oppActive: (r.opp_name || '').trim(), oppAction: r.opp_kind === 'switch' ? '交代:' + (r.opp_in || nextOpp(k)) : (r.opp_move || '') }, turnDetail(r)));
   const last = hist[hist.length - 1];
   return { v: 1, id: bt.recId, date: new Date().toISOString(), regulation: 'M-D', format: 'single', result: o.result || 'unknown',
     turns: o.turns || null, rate: null, opp_rate: null,
@@ -1211,7 +1230,7 @@ function renderExport() {
     h('div', { class: 'rrow' }, f2('ターン数', nTurns),
       f2('メモ（任意）', h('input', { type: 'text', value: e.note, autocomplete: 'off', oninput: ev => { e.note = ev.target.value; } }))),
     h('div', { class: 'note' }, '相手の6匹: ' + (rec.opp.team.join('、') || '（なし）') + '　／　相手の選出: ' + (rec.opp.select.join(' → ') || '（未入力）') + '　／　自分の選出: ' + (rec.me.select.join(' → ') || '（未入力）')
-      + '　／　ターンごとの記録 ' + rec.turns_log.length + ' 件・見えた情報 ' + Object.keys(rec.opp.revealed).length + ' 匹'),
+      + '　／　ターンごとの記録 ' + rec.turns_log.length + ' 件（HPの変化・推奨つき）・見えた情報 ' + Object.keys(rec.opp.revealed).length + ' 匹'),
     h('div', { class: 'rbtn' },
       h('button', { class: 'btn pri', id: 'expSave', type: 'button', onclick: saveBtn },
         !LOCAL ? (toLog ? '保存（対戦記録と data/battles）' : 'data/battles に保存') : battleDir ? (toLog ? '保存（対戦記録と選んだフォルダ）' : '選んだフォルダに保存') : toLog ? '対戦記録に保存' : ''),
@@ -1699,6 +1718,13 @@ function oppMegaRow(r, o) {                 // 形が2つ以上ある相手は�
       h('option', { value: '', selected: !r.megaStone }, 'このターンはしていない'),
       forms.map((f, i) => h('option', { value: i, selected: r.megaStone === f.stone }, f.ja + ' になった'))));
 }
+/* このターンに出した推奨（入力を直した後でも残し、その場合は stale を付ける）。倒れた後の控え選びの推奨は除く */
+function turnReco() {
+  const T = R.turn, res = T && T.res;
+  if (!res || !res.recommend || (T.confirm && T.confirm.replace)) return null;
+  return { label: res.recommend.label, value: Math.round(res.recommend.value * 1000) / 1000, stale: !!R.turnStale,
+    top: (res.rows || []).slice(0, 3).map(x => ({ label: x.label, value: Math.round(x.value * 1000) / 1000 })) };
+}
 function confirmResult() {
   const r = R.res; if (!r) return;
   const bt = S.battle, m = S.me[r.meIdx], o = S.opp[r.oppIdx];
@@ -1766,7 +1792,8 @@ function confirmResult() {
     me_since: atk.me, opp_since: atk.opp, me_target_since: sinceT.me, opp_target_since: sinceT.opp,
     me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: fieldAtHit,
     me_mega: r.before.me_mega || r.megaMe, opp_mega: r.before.opp_mega || r.megaOpp,
-    reco: (R.turn && R.turn.res && R.turn.res.recommend && !R.turnStale) ? { label: R.turn.res.recommend.label, value: R.turn.res.recommend.value } : null });
+    me_end: { idx: V.me.Y, hp: V.me.end }, opp_end: { name: (S.opp[V.opp.Y] || {}).name || '', pct: V.opp.end },
+    reco: turnReco() });
   bt.history = (bt.history || []).concat([rec]).slice(-40);
   // 左の入力に反映
   if (r.megaMe) m.mega_done = true;
@@ -1905,7 +1932,7 @@ function renderLog() {
   L.forEach((t, k) => {
     const hpTxt = (a, unit) => a ? a[0] + ' → ' + a[1] + unit + '（' + (a[0] - a[1] >= 0 ? '−' : '＋') + Math.abs(a[0] - a[1]) + unit + '）' : '';
     const el = h('div', { class: 'lt' }, h('h3', {}, 'ターン' + t.turn, t.order ? h('span', { class: 'note', style: 'font-weight:400' }, '先に動いたのは ' + (t.order === 'me' ? '自分' : '相手')) : '',
-      t.reco ? h('span', { class: 'note', style: 'font-weight:400' }, 'そのときの推奨: ' + t.reco.label + '（' + wp(t.reco.value) + '%）') : ''));
+      t.reco ? h('span', { class: 'note', style: 'font-weight:400' }, 'そのときの推奨: ' + t.reco.label + '（' + wp(t.reco.value) + '%）' + (t.reco.stale ? '（入力を直す前）' : '')) : ''));
     el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + extra(t, 1) + ' → 自分の' + (t.me_target_ja || t.me_ja) + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など', t.opp_in_ja ? '　／ ' + t.opp_in_ja + 'に交代' : '', t.me_next_ja ? '　／ 倒れて ' + t.me_next_ja + ' を出した' : ''));
     el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + extra(t, 0) + ' → 相手の' + (t.opp_target_ja || t.opp_ja) + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など', t.me_in_ja ? '　／ ' + t.me_in_ja + 'に交代' : '', t.opp_next_ja ? '　／ 倒れて ' + t.opp_next_ja + ' を出した' : ''));
     t.events.forEach((ev, i) => {
