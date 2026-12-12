@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Champions 推奨ツール</title>
+<meta name="claude:search" content="ポケモン対戦（シングル）で、自分と相手のポケモンの情報を入れると、選出とターンごとの技の推奨、ダメージ計算、相手の型の推定を表示する支援ツール。計算はこの端末のブラウザの中で行う。暗い配色のフォーム中心の画面で、スマホにも対応。">
+<style>
+:root{
+  --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --mute:#667085; --line:#d9dde5; --accent:#2457d6; --accent-ink:#fff;
+  --good:#12805c; --warn:#b45309; --bad:#b42318; --soft:#eef2fb; --sel:#fff6d6;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14171d; --card:#1d222b; --ink:#e8ebf1; --mute:#9aa4b5; --line:#343b48; --accent:#6c93ff; --accent-ink:#0b1020;
+         --good:#4cc79b; --warn:#f0b35a; --bad:#ff8a80; --soft:#222a3a; --sel:#3a3416; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Yu Gothic UI","Meiryo UI","Hiragino Sans",system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}
+header .ver{color:var(--mute);font-size:12px}
+nav{display:flex;gap:4px;padding:8px 16px 0;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav button{border:1px solid transparent;border-bottom:none;background:none;color:var(--mute);padding:8px 16px;font:inherit;cursor:pointer;border-radius:8px 8px 0 0}
+nav button.on{background:var(--bg);color:var(--ink);border-color:var(--line);font-weight:700;margin-bottom:-1px}
+main{max-width:1240px;margin:0 auto;padding:14px 16px 60px}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 8px}
+h3{font-size:14px;margin:14px 0 6px}
+.mute{color:var(--mute);font-size:13px}
+.err{color:var(--bad)} .wrn{color:var(--warn)} .ok{color:var(--good)}
+button.btn,label.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 14px;border-radius:8px;font:inherit;cursor:pointer}
+button.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+button.mini{border:1px solid var(--line);background:none;color:var(--mute);border-radius:6px;font-size:12px;padding:1px 8px;cursor:pointer;white-space:nowrap}
+button.mini:hover{color:var(--bad);border-color:var(--bad)}
+input[type=text],select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px;max-width:100%}
+textarea{width:100%;min-height:70px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid6{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.mon{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card)}
+.mon .nm{font-weight:700}
+.mon .sub{color:var(--mute);font-size:12.5px}
+.embedonly{display:none}.embed .embedonly{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.embed .viaFile{display:none}.embed header{display:none}.embed main{padding-top:6px}
+.engine{background:var(--soft);border-bottom:1px solid var(--line);padding:8px 16px;font-size:13px}.engine.bad{background:rgba(214,69,53,.18);color:var(--bad)}
+dialog.ask{border:1px solid var(--line);border-radius:12px;background:var(--card,#fff);color:inherit;max-width:min(92vw,460px);padding:16px}dialog.ask::backdrop{background:rgba(0,0,0,.45)}
+.chip.best{background:rgba(18,160,110,.28);font-weight:700}
+.chip{display:inline-block;background:var(--soft);border-radius:999px;padding:0 9px;margin:2px 3px 0 0;font-size:12.5px}
+.stats{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mute)}
+.opp{display:grid;grid-template-columns:34px 1fr;gap:6px 10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.opp .idx{font-weight:700;color:var(--mute);padding-top:4px}
+.opp .f{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.opp input.nm{width:200px} .opp input.mv{width:150px} .opp input.it{width:170px}
+.ac{position:relative;display:inline-block}
+.acp{position:absolute;left:0;top:100%;z-index:30;min-width:100%;max-height:260px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);margin-top:2px}
+.acp[hidden]{display:none}
+.aci{padding:5px 10px;cursor:pointer;white-space:nowrap;display:flex;gap:10px;justify-content:space-between}
+.aci .ace{color:var(--mute);font-size:12px}
+.aci.on{background:var(--accent);color:var(--accent-ink)} .aci.on .ace{color:inherit;opacity:.8}
+details.cond{margin-top:4px;font-size:13px}
+details.cond summary{cursor:pointer;color:var(--mute)}
+details.cond .bx{display:flex;gap:10px;flex-wrap:wrap;padding:6px 0}
+.fld{display:flex;gap:18px;flex-wrap:wrap}
+.fld .col{min-width:200px}
+.fld label{display:block}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top;font-size:13.5px}
+th{color:var(--mute);font-weight:600;background:var(--soft)}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+table.mx td{min-width:140px;cursor:pointer;font-size:12.5px;line-height:1.4}
+table.mx td.sel{outline:3px solid var(--accent);outline-offset:-3px;background:var(--sel)}
+table.mx th.rowh{white-space:nowrap}
+.cell .l{display:block}
+.cell .o{font-weight:700}
+.tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin-left:5px;vertical-align:1px}
+.tag.est{background:#fde7c8;color:#7a4a00} .tag.seen{background:#d7f0e4;color:#14573f}
+@media (prefers-color-scheme: dark){.tag.est{background:#4a3a18;color:#f6d79c}.tag.seen{background:#173b2e;color:#a6e6c9}}
+.ko.k1{color:var(--bad);font-weight:700} .ko.k2{color:var(--warn);font-weight:700} .ko.far,.ko.none{color:var(--mute)}
+.ty{display:inline-block;font-size:11px;color:#fff;border-radius:4px;padding:0 6px;background:#777}
+.t-Normal{background:#8a8a78}.t-Fire{background:#e0612a}.t-Water{background:#3f7ee0}.t-Electric{background:#d6a800}.t-Grass{background:#4a9e3a}
+.t-Ice{background:#52b6c9}.t-Fighting{background:#b03a2e}.t-Poison{background:#9a47b3}.t-Ground{background:#b58f3a}.t-Flying{background:#7d8fe0}
+.t-Psychic{background:#e0447d}.t-Bug{background:#8aa01a}.t-Rock{background:#9c8a3a}.t-Ghost{background:#64509a}.t-Dragon{background:#5a3de0}
+.t-Dark{background:#5a4a40}.t-Steel{background:#7a8a9c}.t-Fairy{background:#e08ac4}
+.note{font-size:12px;color:var(--mute)}
+.box{background:var(--soft);border-radius:8px;padding:8px 12px;font-size:13.5px}
+.pill{display:inline-block;border-radius:999px;padding:0 10px;font-size:12.5px;font-weight:700}
+.pill.me{background:#d7f0e4;color:#14573f}.pill.opp{background:#fbd9d4;color:#8a1f13}.pill.tie{background:#fde7c8;color:#7a4a00}
+@media (prefers-color-scheme: dark){.pill.me{background:#173b2e;color:#a6e6c9}.pill.opp{background:#4a1d19;color:#ffb4aa}.pill.tie{background:#4a3a18;color:#f6d79c}}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);max-width:560px;width:92vw;padding:16px 18px}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog label{display:block;margin:8px 0 2px;font-weight:600;font-size:13px}
+dialog input[type=text],dialog textarea,dialog select{width:100%}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;padding:8px 16px;border-radius:8px;display:none;z-index:9;max-width:90vw}
+.hide,[hidden]{display:none!important}
+.bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden;margin:4px 0}
+.bar>i{display:block;height:100%;background:var(--good)}
+.bar>i.mid{background:var(--warn)} .bar>i.low{background:var(--bad)}
+.step{display:inline-flex;align-items:center;gap:3px;font-size:14px}
+.step button{width:28px;height:28px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;font:inherit;cursor:pointer}
+.step button:hover{border-color:var(--accent)}
+.step b{min-width:24px;text-align:center;font-variant-numeric:tabular-nums}
+.big{font-size:18px}
+.wbar{display:inline-block;width:90px;height:9px;background:var(--line);border-radius:5px;overflow:hidden;vertical-align:middle;margin-right:6px}
+.wbar>i{display:block;height:100%;background:var(--accent)}
+.prog{height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin:4px 0}
+.prog>i{display:block;height:100%;background:var(--accent);transition:width .3s}
+footer{color:var(--mute);font-size:12px;text-align:center;padding:10px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+summary{cursor:pointer}
+select{cursor:pointer}
+button.btn:hover,label.btn:hover{border-color:var(--accent)}
+button.pri:hover{filter:brightness(1.1)}
+button:disabled{opacity:.5;cursor:default}
+input[type=number]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 6px;max-width:100%;-moz-appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+/* ---- 対戦中: 左に入力（自分・相手）、右に結果。場の状態と操作は上の1行 */
+.btool{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;padding:10px 14px;margin-bottom:12px}
+.btool .grp{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end}
+.btool .grp.right{margin-left:auto;align-items:center}
+.f2{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);min-width:0}
+.f2 select,.f2 input{font-size:14px}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:13.5px;color:var(--ink);cursor:pointer;padding:5px 0;white-space:nowrap}
+input.hp{width:76px;text-align:right;font-variant-numeric:tabular-nums}
+details.dd{position:relative}
+details.dd>summary{list-style:none;position:relative;border:1px solid var(--line);border-radius:6px;padding:5px 26px 5px 8px;background:var(--card);color:var(--ink);font-size:14px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.dd>summary::-webkit-details-marker{display:none}
+details.dd>summary::after{content:'▾';position:absolute;right:9px;top:5px;color:var(--mute)}
+details.dd[open]>summary{border-color:var(--accent)}
+.ddp{position:absolute;left:0;top:100%;z-index:25;margin-top:2px;min-width:230px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:8px 12px;display:grid;gap:3px}
+.ddp .sub2{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;font-size:13px;color:var(--mute)}
+.bgrid{display:grid;grid-template-columns:minmax(380px,480px) minmax(0,1fr);gap:12px;align-items:start}
+.bin>section.card{padding:10px 12px;margin-bottom:12px}
+#bMe{border-left:4px solid var(--good)}
+#bOpp{border-left:4px solid var(--bad)}
+.bh{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.bh h2{margin:0}
+.brow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.bench{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.bhd{font-size:12px;color:var(--mute);margin-bottom:2px}
+.brw{display:flex;align-items:center;gap:8px;padding:3px 0;flex-wrap:wrap}
+.brw .bn{flex:1 1 110px;min-width:90px;font-weight:600}
+.brw.down{opacity:.55}
+.rk{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:8px;font-size:13px}
+.rklab{color:var(--mute);font-size:12px;margin-right:2px}
+.rkchip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:1px 10px;font:inherit;font-size:13px;cursor:pointer}
+.rkchip.up{border-color:var(--good);color:var(--good);font-weight:700}
+.rkchip.dn{border-color:var(--bad);color:var(--bad);font-weight:700}
+.rkchip:hover{background:var(--soft)}
+select.rkadd{font-size:13px;padding:2px 6px}
+.mvs{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:8px}
+.mvs .grow{flex:1 1 150px;min-width:130px}
+.mvs .grow input{width:100%}
+.chipx{display:inline-flex;align-items:center;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 3px 0 10px;font-size:13px}
+.chipx button.x{border:none;background:none;color:var(--mute);cursor:pointer;font:inherit;padding:0 6px;border-radius:999px}
+.chipx button.x:hover{color:var(--bad)}
+.bdet{margin-top:6px}
+.bdet .bx{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:flex-end;padding:6px 0 2px}
+.bdet .grow{flex:1 1 150px}
+.bdet .grow input{width:100%}
+.errbox{border:1px solid var(--bad);border-radius:8px;padding:6px 10px;margin-bottom:10px;background:var(--card)}
+.bres{position:sticky;top:8px;max-height:calc(100vh - 190px);min-height:260px;overflow:auto;padding:10px 14px;margin-bottom:0}
+.stale{background:var(--sel);border:1px solid var(--warn);border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13.5px}
+.bres.isstale #bOut{opacity:.55}
+.hero{border:2px solid var(--accent);background:var(--soft);border-radius:10px;padding:8px 14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;margin:6px 0}
+.hero .act{font-size:22px;font-weight:700}
+.hero .wr{font-size:22px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.rs{margin:2px 0 8px;padding-left:20px;font-size:13px;color:var(--mute)}
+.bres table td,.bres table th{padding:3px 6px;font-size:13px}
+.bres h3{margin:10px 0 4px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:4px 12px}
+.sec{font-weight:700;font-size:14px;margin:12px 0 4px}
+/* ---- 進め方の帯・ターンの結果・型の推定 */
+.guide{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin-bottom:10px;font-size:13px;line-height:1.7}
+.guide b.s{display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:0 8px;margin-right:2px;font-size:12px}
+#bResult{border-left:4px solid var(--accent);margin-bottom:12px;padding:10px 14px}
+#bResult h2{margin:0 0 2px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;margin:8px 0}
+.rside{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.rside h3{margin:0 0 6px;font-size:14px}
+.rside.rs-me{border-left:4px solid var(--good)} .rside.rs-opp{border-left:4px solid var(--bad)}
+.rrow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:flex-end;margin:6px 0}
+.rrow .dmg{font-weight:700;font-variant-numeric:tabular-nums;align-self:center}
+.rbtn{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+button.tg{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:1px 11px;font:inherit;font-size:13px;cursor:pointer}
+button.tg.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.inf{margin-bottom:10px}
+.inf .im{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:6px 0}
+.inf .im h4{margin:0 0 4px;font-size:14px}
+.inf .il{margin:3px 0;font-size:13px}
+.inf .il>b{display:inline-block;min-width:5.5em;color:var(--mute);font-weight:600}
+.inf .chip.top{background:var(--accent);color:var(--accent-ink)}
+.inf .sk{color:var(--mute);font-size:12px;margin:2px 0 0;padding-left:18px}
+.logc{margin-top:12px;padding:10px 14px}
+.logc h2{margin:0 0 4px}
+.lt{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
+.lt>h3{margin:0 0 4px;font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.lt .ln{margin:3px 0;font-size:13.5px}
+.lt .ln b.lg-me{color:var(--good)} .lt .ln b.lg-opp{color:var(--bad)}
+.lt .why{font-size:13px;margin:4px 0 2px;line-height:1.6}
+.lt table.gr td,.lt table.gr th{padding:2px 8px;font-size:12.5px;white-space:nowrap}
+.lt td.ok{background:rgba(18,160,110,.22);font-weight:700}
+.lt td.ng{color:var(--mute)}
+.lt .sk2{color:var(--mute);font-size:12px;margin:2px 0}
+@media (max-width:900px){
+  .bgrid{grid-template-columns:minmax(0,1fr)}
+  .bres{position:static;max-height:none}
+  .ddp{position:static;box-shadow:none;margin-top:4px}
+  .btool .grp.right{margin-left:0}
+}
+@media (max-width:520px){
+  input[type=text],input:not([type]),select,textarea{font-size:16px}      /* iPhone は 16px 未満の入力欄に触れると画面が拡大されるため */
+  button,select{min-height:38px}
+  .btool .grp{width:100%}
+  .btool .f2{flex:1 1 40%}
+  .btool .f2 select,.btool details.dd>summary{width:100%;max-width:none}
+  .btool .grp.right{justify-content:flex-end}
+  main{padding:10px 8px 40px}
+  .bres table.acts{min-width:560px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI-Champions 推奨ツール</h1>
+  <span class="ver" id="ver"></span>
+  <span class="mute">提示だけを行います。ゲームの操作はしません。</span>
+</header>
+<div id="engineBar" class="engine" hidden></div>
+<nav>
+  <button data-tab="prep" class="on">試合の準備</button>
+  <button data-tab="battle">対戦中</button>
+  <button data-tab="confirm">確定情報</button>
+  <button data-tab="report">ずれの報告</button>
+</nav>
+<main>
+
+<!-- ============ 試合の準備 ============ -->
+<div id="tab-prep">
+  <section class="card">
+    <h2>① 自分の6匹</h2>
+    <div class="row embedonly" id="pbBar"><span class="mute">「パーティ構築」タブで登録したパーティを、そのまま使います。</span><button class="btn" id="pbReload" type="button">パーティ構築の内容を読み込み直す</button><span id="pbStale" class="wrn" hidden>パーティ構築の内容が変わっています。</span></div>
+    <p class="mute viaFile">Champions Tools の「パーティ構築」タブ →「書き出し／読み込み」→「全データ(JSON)を書き出し」で出た文字を、下の欄に貼り付けて「読み込む」を押してください（<b>登録済みのパーティが全部入っているので、読み込んだあとにここでパーティを選べます</b>）。ファイルに保存したものを選んでもかまいません。「対戦記録」タブの「この構築をエンジン用JSONで書き出す」（1パーティ）も読めます。</p>
+    <div class="row viaFile">
+      <label class="btn">ファイルを選ぶ<input id="teamFile" type="file" accept=".json,application/json,text/plain" style="display:none"></label>
+      <button class="btn" id="teamLoad">貼り付けた内容を読み込む</button>
+      <button class="btn" id="teamClear">自分のチームを空にする</button>
+      <span id="teamName" class="mute"></span>
+    </div>
+    <div class="row" id="partyRow" hidden><label>登録済みパーティから選ぶ <select id="partySel"></select></label><span id="partyInfo" class="mute"></span></div>
+    <textarea id="teamText" class="viaFile" placeholder='ここにJSONを貼り付け（パーティ構築の「全データ(JSON)」、または1パーティのJSON）'></textarea>
+    <div id="teamMsg"></div>
+    <div id="meCards" class="grid6" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">② 相手の6匹</h2><button class="btn" data-oppclear>相手の6匹を全部消す</button></div>
+    <p class="mute">ポケモン名を入力（候補から選べます）。見えた技や持ち物が分かれば入れてください。分からない分は、使用率の高い型を「推定」として使います。</p>
+    <details class="cond viaFile" id="hoBox"><summary>Champions Tools から渡す（選出画面のスクショ読み取り → 相手の6匹）</summary>
+      <div class="bx">
+        <p class="mute">Champions Tools の「対戦記録」タブで、<b>📷 スクショから読み取る</b>で相手の6匹を入れ、<b>「推奨ツールに渡す」</b>を押すと、この画面が開いて自動で入ります（自分のパーティも一緒に渡せます）。リンクが開けないときは「コピー」して、下に貼り付けてください。</p>
+        <textarea id="hoText" placeholder="ツールの「コピー」で出た文字をここに貼り付け"></textarea>
+        <div class="row"><button class="btn" id="hoLoad">貼り付けた内容を取り込む</button></div>
+      </div>
+    </details>
+    <div id="hoMsg"></div>
+    <div id="oppRows"></div>
+    <div class="row"><button class="btn" data-oppclear>相手の6匹を全部消す</button></div>
+  </section>
+
+  <section class="card">
+    <h2>③ 場の状態（分かるものだけ）</h2>
+    <div class="fld" id="fieldBox"></div>
+  </section>
+
+  <section class="card" id="selCard">
+    <h2>④ 選出の推奨（6匹から3匹と先頭）</h2>
+    <p class="mute">自分6匹・相手6匹がそろったら押してください。数秒かかります。値は<b>自作ボットの物差しでの勝ちやすさ</b>で、人間の上位に対する強さは未検証です。</p>
+    <div class="row">
+      <button class="btn pri" id="selRun">選出を推奨する</button>
+      <label>精度 <select id="selQ"><option value="1">速い</option><option value="2">ふつう</option><option value="3" selected>ていねい</option><option value="4">とても丁寧</option></select></label>
+      <button class="btn" id="selRe" disabled>別の乱数で計算し直す</button>
+      <button class="btn" data-oppclear title="相手の6匹の入力と、いまの選出の推奨を消します">相手の6匹を全部消す</button>
+      <span id="selState" class="mute"></span>
+    </div>
+    <div id="selErr"></div>
+    <div id="selOut"></div>
+  </section>
+
+  <div class="row"><button class="btn pri" id="goConfirm">確定情報を出す →</button></div>
+</div>
+
+<!-- ============ 対戦中（ターンの推奨） ============ -->
+<div id="tab-battle" class="hide">
+  <section class="card btool">
+    <div class="grp" id="bTopL"></div>
+    <div class="grp" id="bFieldBox"></div>
+    <div class="grp right" id="bTopR"></div>
+  </section>
+  <div class="guide"><b class="s">1</b>左で、いまの状態（HP・出ているポケモン・見えた技）を直す　<b class="s">2</b>「推奨を出す」　<b class="s">3</b>ゲームで技を出したら、<b>「ターンの結果を入れる」</b>（相手が出した技・自分が受けたダメージ・与えたダメージ）　<b class="s">4</b>次のターンへ進み、相手の型の推定が更新されます</div>
+  <div id="bErr"></div>
+  <section class="card" id="bResult" hidden></section>
+  <div class="bgrid">
+    <div class="bin">
+      <section class="card" id="bMe"></section>
+      <section class="card" id="bOpp"></section>
+    </div>
+    <section class="card bres" id="bResWrap">
+      <div class="stale" id="bStale" hidden><b>入力が変わりました。</b>下の推奨は前の入力のものです。「推奨を出す」で更新します。</div>
+      <div id="bInfer" class="inf"></div>
+      <div id="bOut"></div>
+    </section>
+  </div>
+  <section class="card logc" id="bLog"></section>
+  <details class="cond" style="margin-bottom:14px"><summary>使い方・注記</summary>
+    <div class="bx"><div class="note">
+      毎ターン、変わったところだけ直します（HP → 状態・ランク → 見えた技）。HP欄で Enter、または Ctrl+Enter で「推奨を出す」。Alt+1 で自分のHP、Alt+2 で相手のHPへ。
+      技を出し終えたら「ターンの結果を入れる」を押し、<b>自分の技・相手の技・どちらが先に動いたか・ターン後のHP</b>を入れて「確定して次のターンへ」。入れた内容（受けたダメージ・与えたダメージ・行動順）から、相手の持ち物・特性・性格・能力ポイントの有力候補を右の「相手の型の推定」に出し、次の推奨の計算にも使います。交代した・外れた・まもるで防がれた・技以外のダメージが混ざった場合は、その旨を選ぶか、その数字は使われません。
+      事前に「試合の準備」で自分の6匹と相手の6匹を入れてください。勝率は<b>自作ボットの物差しでの勝率</b>です（確率として較正したものではなく、人間の上位に対する強さは未検証）。
+    </div></div>
+  </details>
+</div>
+
+<!-- ============ 確定情報 ============ -->
+<div id="tab-confirm" class="hide">
+  <section class="card">
+    <div class="row">
+      <h2 style="margin:0">自分 × 相手</h2>
+      <button class="btn" id="recalc">計算し直す</button>
+      <span id="calcState" class="mute"></span>
+    </div>
+    <div id="calcErrors"></div>
+    <p class="mute">各マスの上段は「自分の最大の技 → 相手」、中段は「相手の最大の技 → 自分」、下段は素早さの先後（想定した型での判定。<b>条件次第</b>は、最速やスカーフなどで入れ替わる場合）。マスを押すと下に詳細が出ます。相手のHPは満タンとして計算しています。</p>
+    <div class="scroll"><table class="mx" id="matrix"></table></div>
+  </section>
+  <section class="card" id="detail"></section>
+</div>
+
+<!-- ============ ずれの報告 ============ -->
+<div id="tab-report" class="hide">
+  <section class="card">
+    <h2>ゲームの表示と違うとき</h2>
+    <p>確定情報の各行の「違う」ボタン（またはここの「その他のずれを記録」）を押して、ゲームで実際に出た値を入れてください。そのときの入力と計算結果と一緒に、<code>data/mismatch/日付.jsonl</code> に1行ずつ残ります。貯まったら、照合表（<code>docs/VERIFY_AGAINST_GAME.md</code>）の形に集計できます。</p>
+    <div class="row"><button class="btn" id="mmGeneric">その他のずれを記録</button></div>
+    <h3>これまでの記録</h3>
+    <div id="mmList" class="mute">読み込み中…</div>
+  </section>
+</div>
+
+</main>
+<footer>このツールの勝率や確定数は、エンジンとダメージ計算がゲームと一致している前提です（D-042）。一致しないときは「違う」で記録してください。</footer>
+
+<dialog id="mm">
+  <h2>ゲームの表示と違う</h2>
+  <div class="box" id="mmSubject"></div>
+  <label for="mmKind">種類</label>
+  <select id="mmKind"><option value="damage">ダメージ</option><option value="speed">素早さ</option><option value="stat">実数値</option><option value="other">その他</option></select>
+  <label for="mmGame">ゲームの実際の値（必須）</label>
+  <input type="text" id="mmGame" placeholder="例: 与ダメージ 54〜64%（残りHP 40%）／ 素早さの実数値 187">
+  <label for="mmNote">メモ（任意。持ち物や特性が分かっていれば書く）</label>
+  <textarea id="mmNote" style="min-height:56px;font-family:inherit"></textarea>
+  <div class="row" style="margin-top:12px;justify-content:flex-end">
+    <button class="btn" id="mmCancel">やめる</button>
+    <button class="btn pri" id="mmSend">記録する</button>
+  </div>
+  <div id="mmMsg" class="err"></div>
+</dialog>
+<div id="toast"></div>
+
+<datalist id="dl-species"></datalist>
+<datalist id="dl-moves"></datalist>
+<datalist id="dl-items"></datalist>
+
+<script>
+'use strict';
+/* ---------------------------------------------------------------- 小道具 */
+const $ = (s, r = document) => r.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v;
+    else if (k === 'checked' || k === 'selected' || k === 'disabled') e[k] = !!v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return e;
+}
+const nk = s => (s || '').normalize('NFKC').replace(/\s+/g, '');
+/* ---- この端末のブラウザの中で計算する版（スマホ単体）。サーバーが見つからないとき（静的なページとして開かれたとき）に使う（D-055）。
+   Python（Pyodide）を Web Worker で動かし、サーバーと同じ API をここで受ける。探索は複数の Worker に世界ごとに配る。 */
+let LOCAL = null;
+const LB = {
+  ws: [], pend: new Map(), seq: 0, jobs: new Map(), ready: null, status: '',
+  isMobile: /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent),
+  rpc(w, op, args) { return new Promise((res, rej) => { const id = ++this.seq; this.pend.set(id, { res, rej }); w.postMessage({ id, op, args }); }); },
+  start(onStatus) {
+    const hc = navigator.hardwareConcurrency || 2;
+    const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
+    const url = new URL('bundle.json', location.href).href;
+    for (let i = 0; i < n; i++) {
+      const w = new Worker('pyworker.js');
+      w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
+      w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
+      this.ws.push(w);
+    }
+    // 1つ目（集計役）が整えば使い始められる。残りの計算役は、1つ目が取得したファイルをキャッシュから使えるよう、そのあと順に起こす
+    const stage = { v: '' };
+    this.ws[0].addEventListener('message', e => { if (e.data.progress) { stage.v = e.data.progress; onStatus('計算エンジンを読み込み中… ' + stage.v + '（初回は1〜2分かかることがあります）'); } });
+    onStatus('計算エンジンを読み込み中…（初回は1〜2分かかることがあります）');
+    const slow = setTimeout(() => onStatus('読み込みに時間がかかっています。通信が遅いか、制限されているかもしれません。止まっている段階: ' + (stage.v || '開始前')), 90000);
+    this.pool = [];
+    this.ready = this.rpc(this.ws[0], 'init', [url]).then(() => { clearTimeout(slow); onStatus(''); });
+    this.ready.then(async () => {
+      for (let i = 1; i < n; i++) {
+        onStatus('探索用の計算役を準備中…（' + i + '/' + (n - 1) + '）。使い始めても大丈夫です');
+        try { await this.rpc(this.ws[i], 'init', [url]); this.pool.push(this.ws[i]); } catch (e) { break; }
+      }
+      onStatus('');
+    }).catch(() => {});
+    return this.ready;
+  },
+  async call(method, path, body) {
+    await this.ready;
+    const out = JSON.parse(await this.rpc(this.ws[0], 'call', [method, path, body === undefined ? '' : JSON.stringify(body)]));
+    if (out && out.__error__) throw new Error(out.__error__);
+    return out;
+  },
+  async api(path, body) {
+    const p = path.split('?')[0];
+    if (p === '/api/mismatch') return this.mismatch(body);
+    if (p === '/api/turn' && body === undefined) {                       // 途中経過
+      const v = await this.call('GET', path);
+      const job = this.jobs.get((path.split('job=')[1] || ''));
+      if (job && v.state === 'running' && job.stop) v.state = 'stopped';
+      return v;
+    }
+    if (p === '/api/turn_stop') { const job = this.jobs.get(body && body.job); if (job) job.stop = true; return { errors: [] }; }
+    if (p === '/api/turn') {
+      this.jobs.forEach(j => { j.stop = true; });                         // 前の探索は打ち切る
+      const j = await this.call('POST', path, body);
+      if (j.errors && j.errors.length) return j;
+      j.workers = Math.max(1, this.pool.length);
+      this.drive(j);
+      return j;
+    }
+    return this.call(body === undefined ? 'GET' : 'POST', path, body);
+  },
+  async drive(j) {                                                         // 世界ごとの探索を計算役の Worker に配る（サーバーの Job._run と同じ打ち切り方）
+    const job = { stop: false }; this.jobs.set(j.job, job);
+    const t0 = Date.now(), snap = JSON.stringify(j.snapshot), coord = this.ws[0], pool = this.pool.length ? this.pool.slice() : [this.ws[0]];
+    let nxt = 0, err = '';
+    const sec = () => (Date.now() - t0) / 1000;
+    try {
+      await Promise.all(pool.map(async w => {
+        while (!job.stop && nxt < j.max_worlds && sec() < j.limit) {
+          const k = nxt++;
+          try { const r = await this.rpc(w, 'world', [snap, j.seed || 0, k]); await this.rpc(coord, 'add_world', [j.job, r]); }
+          catch (e) { err = '一部の世界でエラー: ' + e.message; }
+        }
+      }));
+      await this.rpc(coord, 'finish', [j.job, job.stop ? 'stopped' : 'done', err]);
+    } catch (e) { try { await this.rpc(coord, 'finish', [j.job, 'error', e.message]); } catch (_) { /* 何もしない */ } }
+  },
+  mismatch(body) {                                                         // 「ゲームの表示と違う」の記録は、この端末のブラウザに残す
+    const K = 'champs-mismatch-v1'; let list = [];
+    try { list = JSON.parse(localStorage.getItem(K) || '[]'); } catch (e) { list = []; }
+    if (body === undefined) return { files: [{ name: 'この端末のブラウザの中', count: list.length }], total: list.length, dir: '（この端末）' };
+    if (!String(body.game_value || '').trim()) throw new Error('ゲームの実際の値を入力してください。');
+    list.push({ ts: new Date().toISOString(), ...body });
+    try { localStorage.setItem(K, JSON.stringify(list)); } catch (e) { /* 保存できなくても動く */ }
+    return { file: 'この端末のブラウザの記録', line: list.length };
+  },
+};
+async function detectLocal() {
+  if (location.protocol === 'file:' || /[?&]local=1/.test(location.search)) return true;
+  try { const r = await fetch('/api/ping', { cache: 'no-store' }); const j = await r.json(); return !(j && j.app === 'champs-assist'); } catch (e) { return true; }
+}
+/* ブラウザの標準の確認ダイアログは、埋め込み表示などで無視されることがあるので、ページ内の確認を使う */
+function askYesNo(msg) {
+  return new Promise(res => {
+    const dlg = h('dialog', { class: 'ask' }, h('div', { style: 'margin-bottom:12px;line-height:1.6' }, msg),
+      h('div', { class: 'row', style: 'justify-content:flex-end' }, h('button', { class: 'btn', type: 'button', onclick: () => { dlg.close(); dlg.remove(); res(false); } }, 'やめる'),
+        h('button', { class: 'btn pri', type: 'button', onclick: () => { dlg.close(); dlg.remove(); res(true); } }, 'はい')));
+    dlg.addEventListener('cancel', () => { dlg.remove(); res(false); });
+    document.body.append(dlg); dlg.showModal();
+  });
+}
+/* 計算の場所を決める（サーバーがあればサーバー、無ければこの端末のブラウザの中）。api() はこれが済むまで待つ */
+const MODE = (async () => {
+  LOCAL = (await detectLocal()) ? LB : null;
+  if (LOCAL) {
+    const bar = $('#engineBar'); bar.hidden = false;
+    LB.start(s => { bar.textContent = s || ''; bar.hidden = !s; }).catch(e => { bar.hidden = false; bar.classList.add('bad'); bar.textContent = '× ' + e.message; });
+    $('#ver').textContent = 'スマホ単体モード（この端末で計算）';
+  }
+})();
+async function api(path, body) {
+  await MODE;
+  if (LOCAL) return LB.api(path, body);
+  const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* 下で処理 */ }
+  if (!r.ok) throw new Error((j && j.error) || ('サーバーからの返事が読めません（' + r.status + '）'));
+  return j;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 4500);
+}
+
+/* ---------------------------------------------------------------- 状態 */
+const KEY = 'champs-assist-v1';
+const STATUS = [['', 'なし'], ['par', 'まひ'], ['brn', 'やけど'], ['psn', 'どく'], ['tox', 'もうどく'], ['slp', 'ねむり'], ['frz', 'こおり']];
+const BOOST = [['atk', 'こうげき'], ['def', 'ぼうぎょ'], ['spa', 'とくこう'], ['spd', 'とくぼう'], ['spe', 'すばやさ']];
+const STAT_JA = { hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ' };
+const SP_ABBR = { hp: 'H', atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' };
+const SIDE = [['tailwind', 'おいかぜ'], ['reflect', 'リフレクター'], ['light_screen', 'ひかりのかべ'], ['aurora_veil', 'オーロラベール']];
+const blankOpp = () => ({ name: '', moves: ['', '', '', ''], item: '', mega: 'auto', status: '', boosts: {}, ability_on: false, seen: false, hp_pct: 100, ability: '', mega_done: false, item_gone: false, fresh: false });
+const blankBattle = () => ({ turn: 1, active: 0, oppActive: -1, limit: 8, brought: [] });
+const defaults = () => ({ me: [], teamName: '', parties: [], partyIdx: 0, opp: Array.from({ length: 6 }, blankOpp), battle: blankBattle(),
+  field: { weather: '', terrain: '', gravity: false, trick_room: false, me: {}, opp: {} } });
+function loadState() {
+  try {
+    const o = JSON.parse(localStorage.getItem(KEY));
+    if (o && Array.isArray(o.opp)) { const d = defaults(); const s = Object.assign(d, o); while (s.opp.length < 6) s.opp.push(blankOpp()); return s; }
+  } catch (e) { /* 初期値 */ }
+  return defaults();
+}
+let S = loadState();
+const R = { meta: null, result: null, req: null, dirty: true, sel: [0, 0], busy: false, sets: null };
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ me: S.me, teamName: S.teamName, opp: S.opp, field: S.field, parties: S.parties, partyIdx: S.partyIdx, battle: S.battle })); } catch (e) { /* 保存できなくても動く */ } }
+function touch() { R.dirty = true; save(); if (R.rec) { R.recStale = true; const st = $('#selState'); if (st) st.textContent = '入力が変わりました。表示中の推奨は前の入力のものです。'; } }
+
+/* ---------------------------------------------------------------- タブ */
+function showTab(t) {
+  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === t);
+  for (const k of ['prep', 'battle', 'confirm', 'report']) $('#tab-' + k).classList.toggle('hide', k !== t);
+  if (t === 'confirm' && (R.dirty || !R.result)) runConfirm();
+  if (t === 'report') loadMismatchList();
+  if (t === 'battle') { renderBattle(); if (!R.infer && (S.battle.history || []).length) runInfer(); if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true); }
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+/* ---------------------------------------------------------------- 状態・ランクの入力欄（自分・相手で共通） */
+function condEditor(obj) {
+  const sum = () => {
+    const parts = [];
+    if (obj.status) parts.push(STATUS.find(s => s[0] === obj.status)[1]);
+    for (const [k, n] of BOOST) if (obj.boosts && obj.boosts[k]) parts.push(n + (obj.boosts[k] > 0 ? '+' : '') + obj.boosts[k]);
+    if (obj.ability_on) parts.push('特性発動中');
+    return parts.length ? '：' + parts.join('・') : '';
+  };
+  const label = h('span', {}, '状態・ランク' + sum());
+  const st = h('select', { onchange: e => { obj.status = e.target.value; label.textContent = '状態・ランク' + sum(); touch(); } },
+    STATUS.map(([v, n]) => h('option', { value: v, selected: obj.status === v }, n)));
+  const bs = BOOST.map(([k, n]) => h('label', {}, n, ' ',
+    h('select', { onchange: e => { obj.boosts = obj.boosts || {}; const v = +e.target.value; if (v) obj.boosts[k] = v; else delete obj.boosts[k]; label.textContent = '状態・ランク' + sum(); touch(); } },
+      Array.from({ length: 13 }, (_, i) => i - 6).map(v => h('option', { value: v, selected: ((obj.boosts || {})[k] || 0) === v }, (v > 0 ? '+' : '') + v)))));
+  const ab = h('label', {}, h('input', { type: 'checkbox', checked: !!obj.ability_on, onchange: e => { obj.ability_on = e.target.checked; label.textContent = '状態・ランク' + sum(); touch(); } }), ' 特性が発動中（いかく・アナライズ等）');
+  return h('details', { class: 'cond' }, h('summary', {}, label), h('div', { class: 'bx' }, h('label', {}, '状態異常 ', st), bs, ab));
+}
+
+/* ---------------------------------------------------------------- ① 自分の6匹 */
+function spText(sp) { const t = Object.entries(sp || {}).filter(([, v]) => v).map(([k, v]) => SP_ABBR[k] + v); return t.length ? t.join(' ') : '振りなし'; }
+function statsText(st) { return ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map(k => SP_ABBR[k] + ' ' + st[k]).join('　'); }
+function renderMe() {
+  const box = $('#meCards'); box.replaceChildren();
+  $('#teamName').textContent = S.teamName ? '（' + S.teamName + '）' : '';
+  if (!S.me.length) { box.append(h('div', { class: 'mute' }, 'まだ読み込んでいません。')); return; }
+  S.me.forEach(m => {
+    const megaOn = m.mega && m.mega_name;
+    const st = megaOn ? m.mega_stats : m.stats;
+    const card = h('div', { class: 'mon' },
+      h('div', { class: 'nm' }, m.species_ja, megaOn ? h('span', { class: 'tag seen' }, '→ ' + (m.mega_ja || m.mega_name)) : ''),
+      h('div', { class: 'sub' }, [m.nature_ja || '性格なし', megaOn ? m.mega_ability_ja : m.ability_ja, m.item_ja || 'もちものなし'].join(' ／ ')),
+      h('div', { class: 'stats' }, statsText(st), '　（能力ポイント ', spText(m.sp), '）'),
+      h('div', {}, m.moves_ja.map(n => h('span', { class: 'chip' }, n))),
+      m.mega_name ? h('label', { class: 'note' }, h('input', { type: 'checkbox', checked: !!m.mega, onchange: e => { m.mega = e.target.checked; touch(); renderMe(); } }), ' メガシンカ後の姿で計算する') : '',
+      condEditor(m));
+    box.append(card);
+  });
+}
+/* 読み込んだ全パーティ（S.parties）から1つ選んで、自分の6匹にする */
+function showParty(msg) {
+  const p = (S.parties || [])[S.partyIdx];
+  if (!p) return;
+  if (msg) msg.replaceChildren(...p.errors.map(e => h('div', { class: 'err' }, '× ' + e)), ...p.warnings.map(w => h('div', { class: 'wrn' }, '△ ' + w)));
+  if (p.members.length) {
+    S.me = p.members; S.teamName = p.name || ''; touch(); renderMe();
+    if (msg) msg.append(h('div', { class: 'ok' }, '○ ' + (p.name ? '「' + p.name + '」の' : '') + p.members.length + '匹を読み込みました。'));
+  } else {
+    S.me = []; S.teamName = p.name || ''; touch(); renderMe();   // 前のパーティの6匹を残さない
+    if (msg && !p.errors.length) msg.append(h('div', { class: 'err' }, '× 読み込めるポケモンがありませんでした。'));
+  }
+}
+function renderPartySel() {
+  const row = $('#partyRow'), sel = $('#partySel'), ps = S.parties || [];
+  row.hidden = ps.length < 2;
+  sel.replaceChildren(...ps.map((p, i) => h('option', { value: i, selected: i === S.partyIdx }, (p.name || 'パーティ' + (i + 1)) + '（' + p.members.length + '匹' + (p.errors.length ? '・読めない' + p.errors.length : '') + '）')));
+  $('#partyInfo').textContent = ps.length > 1 ? ps.length + 'パーティを読み込み済み' : '';
+}
+/* Champions Tools から渡された内容（相手の6匹と、あれば自分のパーティ）を取り込む。URLの #h=… か、貼り付け */
+async function applyHandoff(text) {
+  const msg = $('#hoMsg'); msg.replaceChildren();
+  try {
+    const j = await api('/api/handoff', { text });
+    msg.append(...j.errors.map(e => h('div', { class: 'err' }, '× ' + e)), ...j.warnings.map(w => h('div', { class: 'wrn' }, '△ ' + w)));
+    if (!j.opp.length) return;
+    S.opp = j.opp.map(o => Object.assign(blankOpp(), { name: o.name }));
+    touch(); renderOpp();
+    const n = j.opp.filter(o => o.name).length;
+    msg.append(h('div', { class: 'ok' }, '○ 相手の' + n + '匹を取り込みました。入れ間違いがないか確認してください。'));
+    if (!EMBED && j.me && (j.me.parties || []).some(p => p.members.length)) {
+      S.parties = j.me.parties; S.partyIdx = j.me.current || 0; renderPartySel(); showParty(null);
+      msg.append(h('div', { class: 'ok' }, '○ 自分のパーティも取り込みました（' + (S.teamName || '名前なし') + '）。'));
+    }
+  } catch (e) { msg.append(h('div', { class: 'err' }, '× ' + e.message)); }
+}
+$('#hoLoad').onclick = () => applyHandoff($('#hoText').value);
+/* ---- Champions Tools と同じページ（iframe）に統合されているとき: パーティ構築のパーティをそのまま使い、相手の6匹も直接受け取る（D-057） */
+let EMBED = false;                    // 親ページ（パーティ構築を持つ Champions Tools）の中に埋め込まれているか。親の読み込みが終わるまで PB が無いので、見つかるまで待つ
+const inBattle = () => (S.battle.history || []).length > 0 || S.battle.turn > 1 || S.me.some(m => m.hp != null);
+async function syncFromBuilder(force) {
+  if (!EMBED) return;
+  let text;
+  try { const P = window.parent.PB, st = P.state(); text = JSON.stringify({ v: 1, boxes: P.list(), parties: st.parties, cur: st.cur }); } catch (e) { return; }
+  if (!force && text === R.pbSig) return;
+  if (!force && inBattle() && S.me.length) { if (R.pbSig) $('#pbStale').hidden = false; else R.pbSig = text; return; }       // 対戦の途中で自動的に入れ替えない（HPなどが消えるため）
+  R.pbSig = text; $('#pbStale').hidden = true;
+  await loadTeam(text);
+}
+function setupEmbed() {
+  try { if (EMBED || window.parent === window || !window.parent.PB) return false; } catch (e) { return false; }
+  EMBED = true;
+  document.body.classList.add('embed');
+  $('#pbReload').onclick = () => syncFromBuilder(true);
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin) return;
+    const m = e.data || {};
+    if (m.type === 'activate') syncFromBuilder(false);
+    if (m.type === 'handoff' && typeof m.text === 'string') { showTab('prep'); applyHandoff(m.text); }
+  });
+  syncFromBuilder(!S.me.length);          // まだパーティが無ければ取り込む（あれば、変わっているときだけ）
+  return true;
+}
+if (window.parent !== window && !setupEmbed()) { let n = 0; const t = setInterval(() => { if (setupEmbed() || ++n > 60) clearInterval(t); }, 250); }
+$('#partySel').onchange = e => { S.partyIdx = +e.target.value; showParty($('#teamMsg')); save(); };
+async function loadTeam(text) {
+  const msg = $('#teamMsg'); msg.replaceChildren();
+  try {
+    const j = await api('/api/load_team', { text });
+    if (j.errors.length || !j.parties || !j.parties.length) {
+      msg.append(...j.errors.map(e => h('div', { class: 'err' }, '× ' + e)), ...j.warnings.map(w => h('div', { class: 'wrn' }, '△ ' + w)));
+      if (!j.errors.length) msg.append(h('div', { class: 'err' }, '× 読み込めるポケモンがありませんでした。'));
+      return;
+    }
+    S.parties = j.parties; S.partyIdx = j.current || 0;
+    renderPartySel(); showParty(msg);
+    msg.append(...j.warnings.map(w => h('div', { class: 'wrn' }, '△ ' + w)));
+  } catch (e) { msg.append(h('div', { class: 'err' }, '× ' + e.message)); }
+}
+$('#teamFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = await f.text(); $('#teamText').value = text; await loadTeam(text); e.target.value = '';
+};
+$('#teamLoad').onclick = () => loadTeam($('#teamText').value);
+$('#teamClear').onclick = () => { S.me = []; S.teamName = ''; S.parties = []; S.partyIdx = 0; renderPartySel(); touch(); renderMe(); $('#teamMsg').replaceChildren(); $('#teamText').value = ''; };
+
+/* ---------------------------------------------------------------- ② 相手の6匹 */
+/* 入力補完: 「ぐそく」「グソク」「gusoku」など、ひらがな・カタカナ・英語の前方一致（途中一致も）で候補を出す。
+   ↑↓で選び、Enter（または Tab）で、いちばん上（または選んだ）候補を入れる。確定せずに離れたとき、候補が1つならその名前に直す。
+   日本語入力（IME）の変換中の Enter は、変換の確定に使われる（もう一度 Enter で候補を入れる）。 */
+const fold = s => (s || '').normalize('NFKC').toLowerCase().replace(/[\s・･]/g, '').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const foldEn = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const loose = s => fold(s).normalize('NFD').replace(/[\u3099\u309a]/g, '');   // 濁点・半濁点を無視（ひーと = ひーど = ひーぽ）
+/* 並び順（上ほど関連が高い）: 0=そのまま一致 / 1=そのまま前方一致 / 2=濁点を無視した前方一致 / 3=英語の前方一致 / 4=そのまま途中一致 / 5=濁点を無視した途中一致 / 6=英語の途中一致。同じ段の中は元の並び。 */
+function acMatch(list, q) {
+  const f = fold(q), e = foldEn(q); if (!f) return [];
+  const g = loose(q), out = [];
+  for (const x of list) {
+    if (x._f === undefined) { x._f = fold(x.ja); x._g = loose(x.ja); x._e = foldEn(x.en); }
+    let s = -1;
+    if (x._f.startsWith(f)) s = x._f === f ? 0 : 1;
+    else if (x._g.startsWith(g)) s = 2;
+    else if (e && x._e.startsWith(e)) s = 3;
+    else if (x._f.includes(f)) s = 4;
+    else if (x._g.includes(g)) s = 5;
+    else if (e && x._e.includes(e)) s = 6;
+    if (s >= 0) out.push([s, x]);
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  return out.slice(0, 8).map(a => a[1]);
+}
+function autocomplete(input, getList, onPick, nextOnEnter) {
+  const pop = h('div', { class: 'acp', hidden: true });
+  let items = [], idx = 0;
+  const close = () => { pop.hidden = true; items = []; };
+  const draw = () => pop.replaceChildren(...items.map((x, i) => h('div', { class: 'aci' + (i === idx ? ' on' : ''), onmousedown: e => { e.preventDefault(); pick(x); } }, x.ja, h('span', { class: 'ace' }, x.en))));
+  const pick = x => { input.value = x.ja; close(); onPick(x.ja); };
+  const show = () => {
+    items = acMatch(getList(), input.value);
+    if (!items.length || (items.length === 1 && items[0].ja === input.value)) { close(); return; }
+    idx = 0; draw(); pop.hidden = false;
+  };
+  input.addEventListener('input', show);
+  input.addEventListener('focus', () => { if (input.value) show(); });
+  input.addEventListener('keydown', e => {
+    const composing = e.isComposing || e.keyCode === 229;
+    if (pop.hidden || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); idx = (idx + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; draw();
+      const on = pop.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && !composing) {
+      e.preventDefault(); pick(items[idx]);
+      if (nextOnEnter) { const all = [...document.querySelectorAll(nextOnEnter)], n = all[all.indexOf(input) + 1]; if (n) n.focus(); }
+    } else if (e.key === 'Tab' && !composing) { pick(items[idx]); }
+    else if (e.key === 'Escape') { close(); }
+  });
+  input.addEventListener('blur', () => {
+    setTimeout(close, 120);
+    const v = input.value.trim(); if (!v) return;
+    const list = getList(), f = fold(v), e = foldEn(v);
+    const exact = list.find(x => fold(x.ja) === f || (e && foldEn(x.en) === e));
+    if (exact) { if (exact.ja !== input.value) { input.value = exact.ja; onPick(exact.ja); } return; }
+    const m = acMatch(list, v); if (m.length === 1) { input.value = m[0].ja; onPick(m[0].ja); }   // 候補が1つだけなら、その名前に直す
+  });
+  return h('span', { class: 'ac' }, input, pop);
+}
+function knownSpecies(text) {
+  if (!R.sets) return true;
+  const k = nk(text); return R.sets.has(k) || R.sets.has(k.toLowerCase().replace(/[^a-z0-9]/g, ''));
+}
+function renderOpp() {
+  const box = $('#oppRows'); box.replaceChildren();
+  S.opp.forEach((o, i) => {
+    const hint = h('span', { class: 'note' });
+    const upd = () => { hint.textContent = !o.name.trim() ? '' : knownSpecies(o.name) ? '○' : '候補にない名前です（確認します）'; hint.className = 'note' + (o.name.trim() && !knownSpecies(o.name) ? ' wrn' : ' ok'); };
+    upd();
+    const L = key => () => (R.meta ? R.meta[key] : []);
+    const nameEl = h('input', { type: 'text', class: 'nm', placeholder: 'ポケモン名', value: o.name, autocomplete: 'off', oninput: e => { o.name = e.target.value; upd(); touch(); } });
+    const nameIn = autocomplete(nameEl, L('species'), v => { o.name = v; upd(); touch(); }, '#oppRows input.nm');
+    const mvIns = o.moves.map((mv, k) => {
+      const el = h('input', { type: 'text', class: 'mv', placeholder: '見えた技' + (k + 1), value: mv, autocomplete: 'off', oninput: e => { o.moves[k] = e.target.value; touch(); } });
+      return autocomplete(el, L('moves'), v => { o.moves[k] = v; touch(); });
+    });
+    const itEl = h('input', { type: 'text', class: 'it', placeholder: '持ち物（分かれば）', value: o.item, autocomplete: 'off', oninput: e => { o.item = e.target.value; touch(); } });
+    const itIn = autocomplete(itEl, L('items'), v => { o.item = v; touch(); });
+    const mega = h('select', { onchange: e => { o.mega = e.target.value; touch(); } },
+      [['auto', 'メガ: 自動（持ち物から）'], ['true', 'メガシンカ後で計算'], ['false', 'メガしない（通常の姿）']].map(([v, n]) => h('option', { value: v, selected: o.mega === v }, n)));
+    const clear = h('button', { class: 'mini', onclick: () => { S.opp[i] = blankOpp(); touch(); renderOpp(); } }, '消す');
+    box.append(h('div', { class: 'opp' }, h('div', { class: 'idx' }, i + 1),
+      h('div', {}, h('div', { class: 'f' }, nameIn, hint, itIn, mega, clear), h('div', { class: 'f', style: 'margin-top:4px' }, mvIns), condEditor(o))));
+  });
+}
+/* 相手の6匹を全部消す（試合の準備の ②・④ のボタン）。入力があるときだけ確認する */
+async function clearOppAll(ask) {
+  if (ask && S.opp.some(o => o.name.trim()) && !(await askYesNo('相手の6匹の入力を全部消します。よろしいですか？'))) return false;
+  S.opp = Array.from({ length: 6 }, blankOpp);
+  S.battle.oppActive = -1;
+  R.rec = null; R.recStale = false; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1; R.infer = null; R.inferTok = (R.inferTok || 0) + 1; R.res = null;
+  const st = $('#selState'); if (st) st.textContent = ''; const re = $('#selRe'); if (re) re.disabled = true;
+  renderOpp(); renderSelect(); touch();
+  if (typeof renderBattle === 'function') renderBattle();
+  return true;
+}
+document.querySelectorAll('[data-oppclear]').forEach(btn => { btn.onclick = async () => { if (await clearOppAll(true)) toast('相手の6匹を消しました。'); }; });
+
+/* ---------------------------------------------------------------- ③ 場 */
+function renderField(sel) {
+  if (!sel) { renderField('#fieldBox'); renderBField(); return; }
+  if (sel === '#bFieldBox') { renderBField(); return; }   // 対戦中の上の1行は別の作り（プルダウン中心）
+  const f = S.field, box = $(sel); box.replaceChildren();
+  const sel1 = (key, opts) => h('select', { onchange: e => { f[key] = e.target.value; touch(); renderField(sel === '#fieldBox' ? '#bFieldBox' : '#fieldBox'); } }, opts.map(([v, n]) => h('option', { value: v, selected: f[key] === v }, n)));
+  const chk = (obj, key, label) => h('label', {}, h('input', { type: 'checkbox', checked: !!obj[key], onchange: e => { obj[key] = e.target.checked; touch(); } }), ' ' + label);
+  const HZ = [['stealthrock', 'ステルスロック'], ['stickyweb', 'ねばねばネット']];
+  f.me = f.me || {}; f.opp = f.opp || {};
+  const spk = o => h('div', {}, h('label', {}, 'まきびし ', h('select', { onchange: e => { o.spikes = +e.target.value; touch(); } }, [0, 1, 2, 3].map(v => h('option', { value: v, selected: (o.spikes || 0) === v }, v)))), ' ', h('label', {}, 'どくびし ', h('select', { onchange: e => { o.toxicspikes = +e.target.value; touch(); } }, [0, 1, 2].map(v => h('option', { value: v, selected: (o.toxicspikes || 0) === v }, v)))));
+  box.append(
+    h('div', { class: 'col' }, h('label', {}, '天候 ', sel1('weather', [['', 'なし'], ['Sun', 'はれ'], ['Rain', 'あめ'], ['Sand', 'すなあらし'], ['Snow', 'ゆき']])),
+      h('label', {}, 'フィールド ', sel1('terrain', [['', 'なし'], ['Electric', 'エレキフィールド'], ['Grassy', 'グラスフィールド'], ['Misty', 'ミストフィールド'], ['Psychic', 'サイコフィールド']])),
+      chk(f, 'trick_room', 'トリックルーム'), chk(f, 'gravity', 'じゅうりょく')),
+    h('div', { class: 'col' }, h('b', {}, '自分の場'), SIDE.concat(HZ).map(([k, n]) => chk(f.me, k, n)), spk(f.me)),
+    h('div', { class: 'col' }, h('b', {}, '相手の場'), SIDE.concat(HZ).map(([k, n]) => chk(f.opp, k, n)), spk(f.opp)));
+}
+
+/* ---------------------------------------------------------------- 確定情報 */
+function buildReq() {
+  return { me: S.me, field: S.field,
+    opp: S.opp.map(o => ({ name: o.name, moves_seen: o.moves, item: o.item, mega: o.mega === 'auto' ? null : o.mega === 'true',
+      status: o.status, boosts: o.boosts, ability_on: o.ability_on })) };
+}
+async function runConfirm() {
+  if (R.busy) return;
+  R.busy = true; $('#calcState').textContent = '計算中…';
+  try {
+    R.req = buildReq();
+    R.result = await api('/api/confirm', R.req);
+    R.dirty = false; $('#calcState').textContent = '';
+  } catch (e) {
+    R.result = null; $('#calcState').textContent = '';
+    $('#calcErrors').replaceChildren(h('div', { class: 'err' }, '× ' + e.message));
+    R.busy = false; renderConfirm(); return;
+  }
+  R.busy = false; renderConfirm();
+}
+$('#recalc').onclick = runConfirm;
+$('#goConfirm').onclick = () => showTab('confirm');
+
+const ORDER = { me: ['自分が先', 'me'], opp: ['相手が先', 'opp'], tie: ['同速', 'tie'] };
+const pct = r => r.pct_lo === r.pct_hi ? r.pct_lo + '%' : r.pct_lo + '〜' + r.pct_hi + '%';
+const num = r => r.lo === r.hi ? String(r.lo) : r.lo + '〜' + r.hi;
+const koEl = k => h('span', { class: 'ko ' + (k.n >= 1 && k.n <= 2 ? 'k' + k.n : '') + ' ' + k.kind }, k.text);
+
+function renderConfirm() {
+  const res = R.result, mx = $('#matrix'), det = $('#detail');
+  mx.replaceChildren(); det.replaceChildren();
+  const errBox = $('#calcErrors'); errBox.replaceChildren();
+  if (!res) return;
+  res.errors.forEach(e => errBox.append(h('div', { class: 'err' }, '× ' + e)));
+  if (!res.me.length || !res.opp.length) {
+    errBox.append(h('div', { class: 'wrn' }, !res.me.length ? '自分のチームが読み込まれていません（「試合の準備」で読み込んでください）。' : '相手のポケモンが入力されていません。'));
+    return;
+  }
+  const head = h('tr', {}, h('th', {}, ''), res.opp.map(o => h('th', {}, o.species_ja, o.mega ? h('span', { class: 'tag est' }, 'メガ') : '')));
+  mx.append(h('thead', {}, head));
+  const tb = h('tbody');
+  res.me.forEach((m, i) => {
+    const tr = h('tr', {}, h('th', { class: 'rowh' }, m.species_ja, m.mega ? h('span', { class: 'tag seen' }, 'メガ') : ''));
+    res.opp.forEach((o, j) => {
+      const p = res.pairs[i][j], s = p.summary;
+      const td = h('td', { class: (R.sel[0] === i && R.sel[1] === j) ? 'sel' : '', onclick: () => { R.sel = [i, j]; renderConfirm(); } });
+      const c = h('div', { class: 'cell' });
+      c.append(h('span', { class: 'l' }, '与 ', s.me_best ? [s.me_best.move_ja + ' ' + s.me_best.pct_lo + '〜' + s.me_best.pct_hi + '% ', h('span', { class: 'ko ' + (s.me_best.ko_n <= 2 && s.me_best.ko_n >= 1 ? 'k' + s.me_best.ko_n : '') + ' ' + s.me_best.ko_kind }, s.me_best.ko)] : '（攻撃技なし）'));
+      c.append(h('span', { class: 'l' }, '被 ', s.opp_best ? [s.opp_best.move_ja + ' ' + s.opp_best.pct_lo + '〜' + s.opp_best.pct_hi + '% ', h('span', { class: 'ko ' + (s.opp_best.ko_n <= 2 && s.opp_best.ko_n >= 1 ? 'k' + s.opp_best.ko_n : '') + ' ' + s.opp_best.ko_kind }, s.opp_best.ko), s.opp_best.seen === false ? h('span', { class: 'tag est' }, '推定') : ''] : '（攻撃技なし）'));
+      const [ot, oc] = ORDER[s.order];
+      c.append(h('span', { class: 'l o' }, h('span', { class: 'pill ' + oc }, ot), s.contested ? h('span', { class: 'tag est' }, '条件次第') : ''));
+      td.append(c); tr.append(td);
+    });
+    tb.append(tr);
+  });
+  mx.append(tb);
+  renderDetail();
+}
+
+function mmBtn(subject, calc, kind) {
+  return h('button', { class: 'mini', title: 'ゲームの表示と違うとき', onclick: () => openMismatch(subject, calc, kind) }, '違う');
+}
+function dmgTable(rows, dir, i, j, res) {
+  const t = h('table'), me = res.me[i], op = res.opp[j];
+  t.append(h('thead', {}, h('tr', {}, h('th', {}, '技'), h('th', {}, 'タイプ'), h('th', {}, '分類'), h('th', { class: 'r' }, '範囲（%）'), h('th', { class: 'r' }, '実数'), h('th', {}, '確定数'), h('th', {}, '備考'), h('th', {}, ''))));
+  const tb = h('tbody');
+  rows.forEach(r => {
+    const cat = { Physical: '物理', Special: '特殊', Status: '変化' }[r.category];
+    const tr = h('tr', {}, h('td', {}, r.move_ja, r.seen === false ? h('span', { class: 'tag est' }, '推定') : r.seen === true ? h('span', { class: 'tag seen' }, '見えた') : ''),
+      h('td', {}, h('span', { class: 'ty t-' + r.type }, r.type_ja)), h('td', {}, cat));
+    if (r.status_move) tr.append(h('td', { colspan: 3, class: 'mute' }, '変化技（ダメージなし）'), h('td', {}, (r.notes || []).join('／')), h('td'));
+    else if (r.error) tr.append(h('td', { colspan: 3, class: 'err' }, r.error), h('td'), h('td'));
+    else tr.append(h('td', { class: 'r' }, pct(r)), h('td', { class: 'r' }, num(r) + ' / ' + r.hp), h('td', {}, koEl(r.ko)), h('td', { class: 'note' }, (r.notes || []).join('／')),
+      h('td', {}, mmBtn({ pair: { me: me.species_ja, opp: op.species_ja }, direction: dir, move: r.move_ja, move_en: r.move },
+        { row: r, me: me, opp: op }, 'damage')));
+    tb.append(tr);
+  });
+  t.append(tb); return t;
+}
+function oppAssumption(o) {
+  const parts = [];
+  parts.push('性格 ' + (o.nature_ja || 'なし') + '・能力ポイント ' + spText(o.sp) + (o.spread_p != null ? '（この配分の採用率 ' + (o.spread_p * 100).toFixed(1) + '%）' : ''));
+  parts.push('特性 ' + o.ability_ja + (o.mega ? '（メガシンカ後の特性）' : o.ability_known ? '（確定）' : o.ability_p != null ? '（推定 ' + (o.ability_p * 100).toFixed(0) + '%）' : '（推定）'));
+  parts.push('持ち物 ' + (o.item_ja || 'なし') + (o.item_known ? '（確定）' : o.item_p != null ? '（推定 ' + (o.item_p * 100).toFixed(0) + '%）' : '（推定）'));
+  return h('div', { class: 'box' }, h('b', {}, o.species_ja + (o.mega ? '（' + o.mega_ja + '）' : '') + ' の想定: '), parts.join(' ／ '), h('br'),
+    h('span', { class: 'stats' }, '実数値 ' + statsText(o.stats) + '　'), h('span', { class: 'note' }, o.source === 'usage' ? '型の根拠: 使用率データ（data/usage.json）の最頻の型' : '型の根拠: 使用率データが無いため、種族値からの暫定の型'));
+}
+function renderDetail() {
+  const res = R.result, det = $('#detail'); det.replaceChildren();
+  let [i, j] = R.sel; i = Math.min(i, res.me.length - 1); j = Math.min(j, res.opp.length - 1); R.sel = [i, j];
+  const me = res.me[i], op = res.opp[j], p = res.pairs[i][j];
+  det.append(h('h2', {}, '自分の ' + me.species_ja + (me.mega ? '（' + (me.mega_ja || me.mega_name) + '）' : '') + '　対　相手の ' + op.species_ja + (op.mega ? '（' + op.mega_ja + '）' : '')));
+  det.append(oppAssumption(op));
+  // 素早さ
+  const sp = p.speed;
+  det.append(h('h3', {}, '素早さ（実数値）' + (sp.trick_room ? '　※トリックルーム中: 遅いほうが先' : '')));
+  const st = h('table'); st.append(h('thead', {}, h('tr', {}, h('th', {}, '相手の型'), h('th', { class: 'r' }, '相手の素早さ'), h('th', { class: 'r' }, '自分の素早さ'), h('th', {}, '先後'), h('th', {}, ''))));
+  const sb = h('tbody');
+  sp.rows.forEach(r => {
+    const [ot, oc] = ORDER[r.order];
+    sb.append(h('tr', {}, h('td', {}, r.label, r.item_ja && r.key !== 'assumed' ? '' : '', r.key === 'assumed' ? h('span', { class: 'note' }, '　' + (r.nature_ja || 'なし') + '・' + spText(r.sp) + (r.item_ja ? '・' + r.item_ja : '')) : ''),
+      h('td', { class: 'r' }, r.speed), h('td', { class: 'r' }, sp.me), h('td', {}, h('span', { class: 'pill ' + oc }, ot)),
+      h('td', {}, mmBtn({ pair: { me: me.species_ja, opp: op.species_ja }, scenario: r.label }, { speed: sp, row: r }, 'speed'))));
+  });
+  st.append(sb); det.append(st);
+  det.append(h('div', { class: 'note' }, '先制技・まもる・とくせい（はやてのつばさ等）による順番の変化は含みません。'));
+  // 技
+  det.append(h('h3', {}, '自分の技 → 相手の ' + op.species_ja));
+  det.append(dmgTable(p.me_to_opp, 'me_to_opp', i, j, res));
+  if (p.notes_opp.length) det.append(h('div', { class: 'note wrn' }, '注意（相手の想定）: ' + p.notes_opp.join('／') + '。確定数には入れていません。'));
+  det.append(h('h3', {}, '相手の ' + op.species_ja + ' の技 → 自分の ' + me.species_ja));
+  det.append(dmgTable(p.opp_to_me, 'opp_to_me', i, j, res));
+  if (p.notes_me.length) det.append(h('div', { class: 'note wrn' }, '注意（自分）: ' + p.notes_me.join('／') + '。確定数には入れていません。'));
+  det.append(h('div', { class: 'note' }, '「推定」の技は、見えていないため使用率の高い順に補ったものです。ダメージは乱数16通りの最小〜最大で、HP満タンの相手に対する確定数です（回復・きのみ・場のダメージは含みません）。'));
+}
+
+/* ---------------------------------------------------------------- ずれの報告 */
+let mmCtx = null;
+function openMismatch(subject, calc, kind) {
+  mmCtx = { subject, calc };
+  const s = subject || {};
+  let desc = 'そのほか（計算とは別の気づき）';
+  if (s.move) {
+    const r = calc.row;
+    desc = (s.direction === 'me_to_opp' ? '自分の ' : '相手の ') + s.pair[s.direction === 'me_to_opp' ? 'me' : 'opp'] + ' の「' + s.move + '」→ ' + s.pair[s.direction === 'me_to_opp' ? 'opp' : 'me'] + '　計算: ' + (r.hi != null ? pct(r) + '（' + num(r) + '）' : '（ダメージ計算なし）');
+  } else if (s.scenario) {
+    desc = '素早さ: 自分 ' + s.pair.me + ' と 相手 ' + s.pair.opp + '（' + s.scenario + '）　計算: 自分 ' + calc.speed.me + ' ／ 相手 ' + calc.row.speed;
+  }
+  $('#mmSubject').textContent = desc;
+  $('#mmKind').value = kind || 'other'; $('#mmGame').value = ''; $('#mmNote').value = ''; $('#mmMsg').textContent = '';
+  $('#mm').showModal();
+}
+$('#mmCancel').onclick = () => $('#mm').close();
+$('#mmSend').onclick = async () => {
+  try {
+    const j = await api('/api/mismatch', { kind: $('#mmKind').value, subject: mmCtx.subject, game_value: $('#mmGame').value, note: $('#mmNote').value,
+      input: R.req || buildReq(), calc: mmCtx.calc });
+    $('#mm').close(); toast(j.file + ' の ' + j.line + ' 行目に記録しました。');
+    if (!$('#tab-report').classList.contains('hide')) loadMismatchList();
+  } catch (e) { $('#mmMsg').textContent = e.message; }
+};
+$('#mmGeneric').onclick = () => openMismatch(null, null, 'other');
+async function loadMismatchList() {
+  const box = $('#mmList');
+  try {
+    const j = await api('/api/mismatch');
+    box.replaceChildren(j.total ? h('div', {}, '合計 ' + j.total + ' 件', h('ul', {}, j.files.map(f => h('li', {}, j.dir + '/' + f.name + '　' + f.count + ' 件')))) : 'まだ記録はありません。');
+  } catch (e) { box.textContent = e.message; }
+}
+
+
+/* ---------------------------------------------------------------- ④ 選出の推奨 */
+const heat = p => { const a = Math.min(0.65, Math.abs(p - 50) / 50 * 0.9); return 'background:' + (p >= 50 ? 'rgba(18,160,110,' : 'rgba(210,60,50,') + a + ')'; };
+let selSeed = 0;
+async function runSelect(reseed) {
+  const btn = $('#selRun'), st = $('#selState'), err = $('#selErr');
+  if (R.selBusy) return;
+  if (reseed) selSeed += 1;
+  R.selBusy = true; btn.disabled = true; $('#selRe').disabled = true; err.replaceChildren(); st.textContent = '計算中…（数秒かかります）';
+  try {
+    const j = await api('/api/select', { me: S.me, opp: S.opp.map(o => ({ name: o.name })), quality: +$('#selQ').value, seed: selSeed });
+    if (j.errors.length) { j.errors.forEach(e => err.append(h('div', { class: 'err' }, '× ' + e))); st.textContent = ''; }
+    else { R.rec = j; R.recStale = false; st.textContent = j.elapsed + '秒で計算しました（精度: ' + j.quality_name + '）'; renderSelect(); $('#selRe').disabled = false; }
+  } catch (e) { err.append(h('div', { class: 'err' }, '× ' + e.message)); st.textContent = ''; }
+  R.selBusy = false; btn.disabled = false;
+}
+function renderSelect() {
+  const out = $('#selOut'), j = R.rec; out.replaceChildren();
+  if (!j) return;
+  const rc = j.recommend;
+  out.append(h('div', { class: 'box', style: 'margin-top:10px;font-size:16px' },
+    h('b', {}, 'おすすめの選出: '), rc.names.map((n, k) => h('span', {}, k ? ' → ' : '', k === 0 ? h('b', {}, n + '（先頭）') : n)),
+    h('div', { class: 'note' }, '相手の選出の見込みで重み付けした平均 ' + rc.avg + '% ／ 最悪の相手の選出に当たった場合 ' + rc.worst + '%（自作ボットの物差しでの値）')));
+  out.append(h('h3', {}, 'この3匹を選ぶ理由（1対1の勝ちやすさ）'));
+  out.append(h('ul', {}, rc.reasons.map(r => h('li', {}, h('b', {}, r.name), '　得意: ' + r.good.map(g => g.name + ' ' + g.pct + '%').join('、') + '　／　苦手: ' + r.bad.map(g => g.name + ' ' + g.pct + '%').join('、')))));
+  // 1対1の表
+  out.append(h('h3', {}, '1対1の勝ちやすさ（自分の行が、相手の列に勝つ%。相手の型は使用率からサンプル）'));
+  const t = h('table', { class: 'mx' }), chosen = new Set(rc.order);
+  t.append(h('thead', {}, h('tr', {}, h('th', {}, ''), j.opp.map(o => h('th', {}, o.species_ja)))));
+  t.append(h('tbody', {}, j.me.map((m, i) => h('tr', {}, h('th', { class: 'rowh' }, (chosen.has(i) ? '★ ' : '') + m.species_ja + (m.mega ? '（メガ）' : '')),
+    j.matrix[i].map(p => h('td', { style: heat(p) + ';cursor:default;text-align:center' }, p.toFixed(0) + '%'))))));
+  out.append(h('div', { class: 'scroll' }, t));
+  // 候補
+  out.append(h('h3', {}, '選出の候補（上位6つ。総合＝平均と最悪の半々）'));
+  const c = h('table'); c.append(h('thead', {}, h('tr', {}, h('th', {}, '先頭 → 2匹目 → 3匹目'), h('th', { class: 'r' }, '平均'), h('th', { class: 'r' }, '最悪'), h('th', { class: 'r' }, '総合'))));
+  c.append(h('tbody', {}, j.candidates.map(x => h('tr', {}, h('td', {}, x.names.join(' → '), x.chosen ? h('span', { class: 'tag seen' }, '推奨') : ''), h('td', { class: 'r' }, x.avg + '%'), h('td', { class: 'r' }, x.worst + '%'), h('td', { class: 'r' }, x.score + '%')))));
+  out.append(c);
+  // 相手の選出の見込み
+  out.append(h('h3', {}, '相手の選出の見込み'));
+  const rcd = j.records;
+  out.append(h('div', { class: 'note' }, rcd.battles ? '対戦記録 ' + rcd.battles + ' 件（選出まで入っているもの ' + rcd.used + ' 件）の傾向を使っています。件数が少ないうちは、一様（どれも50%）に近づけています。'
+    : '対戦記録（data/battles/）がまだ無いので、相手の選出は一様（どの3匹も同じ確率）と仮定しています。'));
+  const o = h('table'); o.append(h('thead', {}, h('tr', {}, h('th', {}, '相手'), h('th', { class: 'r' }, '選出される見込み'), h('th', { class: 'r' }, '記録での選出率'), h('th', { class: 'r' }, '記録の件数'))));
+  o.append(h('tbody', {}, j.opp.map(x => h('tr', {}, h('td', {}, x.species_ja), h('td', { class: 'r' }, x.p_select + '%'), h('td', { class: 'r' }, x.rate == null ? '—' : x.rate + '%'), h('td', { class: 'r' }, x.n)))));
+  out.append(o);
+  out.append(h('div', { class: 'note' }, '最も起きそうな相手の選出: ' + j.opp_likely.map(x => x.names.join('・') + '（' + x.p + '%）').join(' ／ ')));
+  out.append(h('div', { class: 'note' }, '相手のメガシンカは、使用率から型をサンプルするときに含まれます。見えた技・持ち物は、選出の計算には使いません（選出の時点では見えないため）。'));
+}
+$('#selRun').onclick = () => runSelect(false);
+$('#selRe').onclick = () => runSelect(true);
+
+/* ---------------------------------------------------------------- 対戦中（ターンの推奨） */
+/* 構成: 上の1行（ターン・探索の上限・場の状態のプルダウン・操作）／左（自分・相手の入力）／右（推奨と確定情報。常に見える）。
+   入力の途中では画面を作り直さない（フォーカスを失わないため）。ポケモンの切り替えなど、見た目が大きく変わるときだけ作り直す。 */
+const CHOICE = ['Choice Band', 'Choice Specs', 'Choice Scarf'];
+const hpMax = m => (m.mega && m.mega_name ? m.mega_stats : m.stats).hp;
+const hpNow = m => (m.hp === undefined || m.hp === null || m.hp === '' ? hpMax(m) : +m.hp);
+const STATUS_JA = Object.fromEntries(STATUS);
+const sgn = v => (v > 0 ? '+' : '') + v;
+function setBar(el, frac) {
+  const f = Math.max(0, Math.min(1, frac)), i = el.firstChild;
+  i.className = f < 0.25 ? 'low' : f < 0.5 ? 'mid' : ''; i.style.width = Math.round(f * 100) + '%';
+}
+function barEl(frac) { const e = h('div', { class: 'bar' }, h('i')); setBar(e, frac); return e; }
+const f2 = (label, ctrl, tag) => h(tag || 'label', { class: 'f2' }, h('span', {}, label), ctrl);
+const selectOf = (options, cur, onpick, attrs) => h('select', Object.assign({ onchange: e => onpick(e.target.value) }, attrs || {}),
+  options.map(([v, n]) => h('option', { value: v, selected: String(cur) === String(v) }, n)));
+const statusSel = (o, after) => selectOf(STATUS, o.status || '', v => { o.status = v; after(); });
+function focusId(id, sel) { const e = document.getElementById(id); if (e) { e.focus(); if (sel && e.select) e.select(); } }
+const onEnter = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); runTurn(); } };
+const selectAll = e => e.target.select();
+/* 開閉を覚える折りたたみ（結果は0.4秒ごとに作り直すので、開いたままにするため） */
+function dtl(key, summary, kids, defOpen, cls) {
+  const open = key && R.open && key in R.open ? R.open[key] : !!defOpen;
+  return h('details', { class: cls || 'cond', open: open, ontoggle: e => { if (key) (R.open = R.open || {})[key] = e.target.open; } }, h('summary', {}, summary), kids);
+}
+function bChanged() { touch(); if (R.turn) { R.turnStale = true; $('#bStale').hidden = false; $('#bResWrap').classList.add('isstale'); } }
+
+/* ---- ランク: 0以外のものだけチップで出し、変えるときは1つのプルダウン（能力×±6）から選ぶ */
+function boostEditor(o, onChange) {
+  const box = h('div', { class: 'rk' });
+  const draw = (refocus) => {
+    box.replaceChildren(); o.boosts = o.boosts || {};
+    box.append(h('span', { class: 'rklab' }, 'ランク'));
+    const act = BOOST.filter(([k]) => o.boosts[k]);
+    if (!act.length) box.append(h('span', { class: 'mute' }, '変化なし'));
+    act.forEach(([k, n]) => box.append(h('button', { type: 'button', class: 'rkchip ' + (o.boosts[k] > 0 ? 'up' : 'dn'), title: '押すと0に戻す',
+      onclick: () => { delete o.boosts[k]; draw(true); onChange(); } }, n + sgn(o.boosts[k]) + ' ×')));
+    const add = h('select', { class: 'rkadd', 'aria-label': 'ランクの変化を入れる', onchange: e => {
+      const [k, v] = e.target.value.split(':'); if (!k) return;
+      o.boosts[k] = +v; draw(true); onChange(); } },
+      h('option', { value: '' }, '＋変える…'),
+      BOOST.map(([k, n]) => h('optgroup', { label: n }, [6, 5, 4, 3, 2, 1, -1, -2, -3, -4, -5, -6].map(v => h('option', { value: k + ':' + v }, n + ' ' + sgn(v))))));
+    box.append(add);
+    if (refocus) add.focus();
+  };
+  draw(false); return box;
+}
+
+/* ---- 場の状態（上の1行）。準備タブの「③ 場の状態」と同じ S.field を直す */
+const FX = SIDE.concat([['stealthrock', 'ステルスロック'], ['stickyweb', 'ねばねばネット']]);
+function fxText(o) {
+  const p = FX.filter(([k]) => o[k]).map(([, n]) => n);
+  if (o.spikes) p.push('まきびし' + o.spikes); if (o.toxicspikes) p.push('どくびし' + o.toxicspikes);
+  return p.length ? p.join('・') : 'なし';
+}
+function fxPicker(title, o, after) {
+  const sum = h('summary', {}, fxText(o)), upd = () => { sum.textContent = fxText(o); after(); };
+  const panel = h('div', { class: 'ddp' },
+    FX.map(([k, n]) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { o[k] = e.target.checked; upd(); } }), n)),
+    h('div', { class: 'sub2' },
+      h('label', {}, 'まきびし ', h('select', { onchange: e => { o.spikes = +e.target.value; upd(); } }, [0, 1, 2, 3].map(v => h('option', { value: v, selected: (o.spikes || 0) === v }, v)))),
+      h('label', {}, 'どくびし ', h('select', { onchange: e => { o.toxicspikes = +e.target.value; upd(); } }, [0, 1, 2].map(v => h('option', { value: v, selected: (o.toxicspikes || 0) === v }, v))))));
+  return f2(title, h('details', { class: 'dd' }, sum, panel), 'div');
+}
+function renderBField() {
+  const f = S.field, box = $('#bFieldBox'); box.replaceChildren();
+  f.me = f.me || {}; f.opp = f.opp || {};
+  const after = () => { bChanged(); renderField('#fieldBox'); };
+  const chk = (key, label) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!f[key], onchange: e => { f[key] = e.target.checked; after(); } }), label);
+  box.append(
+    f2('天候', selectOf([['', 'なし'], ['Sun', 'はれ'], ['Rain', 'あめ'], ['Sand', 'すなあらし'], ['Snow', 'ゆき']], f.weather || '', v => { f.weather = v; after(); })),
+    f2('フィールド', selectOf([['', 'なし'], ['Electric', 'エレキフィールド'], ['Grassy', 'グラスフィールド'], ['Misty', 'ミストフィールド'], ['Psychic', 'サイコフィールド']], f.terrain || '', v => { f.terrain = v; after(); })),
+    h('div', { class: 'f2' }, h('span', {}, '空間'), h('div', { class: 'row', style: 'gap:12px' }, chk('trick_room', 'トリックルーム'), chk('gravity', 'じゅうりょく'))),
+    fxPicker('自分の場', f.me, after), fxPicker('相手の場', f.opp, after));
+}
+document.addEventListener('click', e => { document.querySelectorAll('details.dd[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); }); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') document.querySelectorAll('details.dd[open]').forEach(d => d.removeAttribute('open'));
+  if ($('#tab-battle').classList.contains('hide')) return;
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); runTurn(); }
+  else if (e.altKey && e.code === 'Digit1') { e.preventDefault(); focusId('bMeHp', true); }
+  else if (e.altKey && e.code === 'Digit2') { e.preventDefault(); focusId('bOppHp', true); }
+});
+
+/* ---- 上の1行: ターン・探索の上限・操作 */
+function renderBTop() {
+  const bt = S.battle;
+  $('#bTopL').replaceChildren(
+    h('div', { class: 'f2' }, h('span', {}, 'ターン'),
+      h('span', { class: 'step' }, h('button', { type: 'button', 'aria-label': 'ターンを戻す', onclick: () => { bt.turn = Math.max(1, bt.turn - 1); renderBTop(); bChanged(); } }, '−'), h('b', {}, bt.turn),
+        h('button', { type: 'button', 'aria-label': 'ターンを進める', onclick: () => { bt.turn += 1; renderBTop(); bChanged(); } }, '＋'))),
+    f2('探索の上限', selectOf((LOCAL ? [8, 15, 30, 60] : [4, 8, 15, 30]).map(v => [v, v + '秒']), bt.limit, v => { bt.limit = +v; save(); })));
+  $('#bTopR').replaceChildren(
+    h('span', { id: 'bState', class: 'mute' }),
+    h('button', { class: 'btn', type: 'button', onclick: newBattle }, '新しい試合'),
+    h('button', { class: 'btn', type: 'button', id: 'bResBtn', title: 'このターンに起きたことを入れて、相手の型の推定を更新し、次のターンへ進みます', onclick: openResult }, 'ターンの結果を入れる'),
+    h('button', { class: 'btn pri', id: 'bRun', type: 'button', onclick: runTurn }, '推奨を出す'));
+}
+function nextTurn() {
+  S.battle.turn += 1; S.me.forEach(m => { m.fresh = false; }); S.opp.forEach(o => { o.fresh = false; });
+  R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1; renderBattle(); touch();
+  toast('ターン' + S.battle.turn + 'へ。変わったところ（HP・ポケモン・ランク・見えた技）を直してください。');
+  if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
+}
+async function newBattle() {
+  if (!(await askYesNo('新しい試合を始めます。自分のHP・状態・ランクを元に戻し、相手の6匹（名前・見えた技・持ち物）も全部消して、ターン1から始めます。自分のパーティは残ります。よろしいですか？'))) return;
+  S.me.forEach(m => { delete m.hp; m.mega_done = false; m.locked = ''; m.fresh = false; m.status = ''; m.boosts = {}; });
+  S.opp = Array.from({ length: 6 }, blankOpp);
+  R.rec = null; R.recStale = false;
+  S.battle = Object.assign(blankBattle(), { limit: S.battle.limit });
+  if (S.me[0]) S.me[0].fresh = true;
+  R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1; R.res = null; R.infer = null; R.inferTok = (R.inferTok || 0) + 1; renderOpp(); renderSelect(); renderBattle(); touch();
+  toast('新しい試合です。「試合の準備」で相手の6匹を入れてください。'); showTab('prep');
+}
+
+/* ---- ターンの結果（そのターンに起きたこと）→ 相手の型の推定 → 次のターン
+   ターン開始時の状態（左の入力）を before として控え、結果（技・先手・ターン後のHP）を入れて確定すると、観測として history に残る。
+   サーバーが history から「受けたダメージ・与えたダメージ・行動順」の手がかりを作り、相手の型の候補を絞る。 */
+const MULTI = () => new Set((R.meta && R.meta.multihit) || []);
+function resolveMove(text) {          // 入力された技名 → 辞書の日本語名（無ければ null）
+  const f = fold(text), e = foldEn(text); if (!f || !R.meta) return null;
+  const x = R.meta.moves.find(y => fold(y.ja) === f || (e && foldEn(y.en) === e)); return x ? x.ja : null;
+}
+function openResult() {
+  const bt = S.battle;
+  if (!S.me.length || !S.me[bt.active]) { toast('先に「試合の準備」で自分の6匹を入れてください。'); return; }
+  const m = S.me[bt.active], o = S.opp[bt.oppActive];
+  if (!o) { toast('場に出ている相手のポケモンを選んでから押してください。'); focusId('bOppAct'); return; }
+  if (R.flushMove) R.flushMove();
+  R.res = { turn: bt.turn, meIdx: bt.active, oppIdx: bt.oppActive,
+    before: { me_hp: hpNow(m), opp_pct: o.hp_pct, me_status: m.status || '', me_boosts: Object.assign({}, m.boosts), opp_status: o.status || '', opp_boosts: Object.assign({}, o.boosts),
+      me_mega: !!m.mega_done, opp_mega: !!o.mega_done, field: JSON.parse(JSON.stringify(S.field)) },
+    myKind: 'move', myMove: '', oppKind: 'move', oppMove: '', order: '', meAfter: hpNow(m), oppAfter: o.hp_pct,
+    megaMe: false, megaOpp: false, myCrit: false, oppCrit: false, myHits: '', oppHits: '', skipMe: false, skipOpp: false };
+  renderResult(); focusId('rMyMove');
+  $('#bResult').scrollIntoView({ block: 'nearest' });
+}
+function closeResult() { R.res = null; renderResult(); }
+function renderResult() {
+  const box = $('#bResult'), r = R.res; box.replaceChildren(); box.hidden = !r; if (!r) return;
+  const m = S.me[r.meIdx], o = S.opp[r.oppIdx];
+  if (!m || !o) { R.res = null; box.hidden = true; return; }
+  const mx = hpMax(m), multi = MULTI(), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v)));
+  const redraw = id => { renderResult(); if (id) focusId(id); };
+  const enter = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); confirmResult(); } };
+  // ---- 自分の技
+  const myJa = r.myMove ? (m.moves_ja[m.moves.indexOf(r.myMove)] || '') : '';
+  const myOpts = [['', '（選んでください）']].concat(m.moves.map((mv, k) => [mv, m.moves_ja[k]]), [['__sw', '交代した'], ['__none', '動けなかった・技を使わなかった']]);
+  const mySel = selectOf(myOpts, r.myKind === 'switch' ? '__sw' : r.myKind === 'none' ? '__none' : r.myMove, v => {
+    r.myKind = v === '__sw' ? 'switch' : v === '__none' ? 'none' : 'move'; r.myMove = r.myKind === 'move' ? v : ''; redraw(r.myKind === 'move' && !v ? 'rMyMove' : 'rMeHp'); }, { id: 'rMyMove' });
+  const myHits = multi.has(myJa) ? f2('当たった回数', selectOf([['', '分からない']].concat([2, 3, 4, 5].map(v => [v, v + '回'])), r.myHits, v => { r.myHits = v; })) : '';
+  // ---- 相手の技
+  const oEl = h('input', { type: 'text', id: 'rOppMove', placeholder: '技名を入れて Enter', value: r.oppMove, autocomplete: 'off', disabled: r.oppKind !== 'move',
+    oninput: e => { r.oppMove = e.target.value; } });
+  const oAc = autocomplete(oEl, () => (R.meta ? R.meta.moves : []), v => { r.oppMove = v; redraw('rOppHp'); });
+  oAc.classList.add('grow');
+  const seen = o.moves.filter(x => x.trim());
+  const oppJa = r.oppKind === 'move' ? (resolveMove(r.oppMove) || '') : '';
+  const oppHits = multi.has(oppJa) ? f2('当たった回数', selectOf([['', '分からない']].concat([2, 3, 4, 5].map(v => [v, v + '回'])), r.oppHits, v => { r.oppHits = v; })) : '';
+  const tg = (label, on, fn) => h('button', { type: 'button', class: 'tg' + (on ? ' on' : ''), onclick: fn }, label);
+  // ---- ターン後のHP
+  const dmgMe = h('span', { class: 'dmg' }), dmgOpp = h('span', { class: 'dmg' });
+  const upd = () => {
+    const a = r.before.me_hp - r.meAfter, b = r.before.opp_pct - r.oppAfter;
+    dmgMe.textContent = a > 0 ? '＝ 受けたダメージ ' + a : a < 0 ? '＝ 回復 ' + (-a) : '＝ 変化なし';
+    dmgOpp.textContent = b > 0 ? '＝ 与えたダメージ ' + b + '%' : b < 0 ? '＝ 回復 ' + (-b) + '%' : '＝ 変化なし';
+  };
+  const meHp = h('input', { type: 'number', class: 'hp', id: 'rMeHp', min: 0, max: mx, value: r.meAfter, inputmode: 'numeric', 'aria-label': 'ターン後の自分のHP', onfocus: selectAll, onkeydown: enter,
+    oninput: e => { if (e.target.value !== '') { r.meAfter = clamp(e.target.value, 0, mx); upd(); } } });
+  const oppHp = h('input', { type: 'number', class: 'hp', id: 'rOppHp', min: 0, max: 100, value: r.oppAfter, inputmode: 'numeric', 'aria-label': 'ターン後の相手のHP（%）', onfocus: selectAll, onkeydown: enter,
+    oninput: e => { if (e.target.value !== '') { r.oppAfter = clamp(e.target.value, 0, 100); upd(); } } });
+  upd();
+  const chk = (label, key, extra) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!r[key], onchange: e => { r[key] = e.target.checked; if (extra) extra(); } }), label);
+  box.append(
+    h('div', { class: 'bh' }, h('h2', {}, 'ターン' + r.turn + 'の結果'), h('span', { class: 'note' }, '左の入力は「ターン開始時の状態」のまま残してあります。ここに、このターンに起きたことを入れてください。')),
+    h('div', { class: 'rgrid' },
+      h('div', { class: 'rside rs-me' }, h('h3', {}, '自分: ' + m.species_ja),
+        h('div', { class: 'rrow' }, f2('使った技', mySel), myHits),
+        h('div', { class: 'rrow' }, f2('ターン後のHP（実数）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, meHp, h('span', { class: 'mute' }, '/ ' + mx))),
+          h('span', { class: 'mute' }, 'ターン前 ' + r.before.me_hp), dmgMe)),
+      h('div', { class: 'rside rs-opp' }, h('h3', {}, '相手: ' + o.name),
+        h('div', { class: 'rrow' }, f2('使った技（見えた技から選べます）', oAc, 'div'), oppHits),
+        h('div', { class: 'rrow' }, seen.map(mv => tg(mv, r.oppKind === 'move' && nk(r.oppMove) === nk(mv), () => { r.oppKind = 'move'; r.oppMove = mv; redraw('rOppHp'); })),
+          tg('交代した', r.oppKind === 'switch', () => { r.oppKind = r.oppKind === 'switch' ? 'move' : 'switch'; if (r.oppKind !== 'move') r.oppMove = ''; redraw('rOppMove'); }),
+          tg('動けなかった・使わなかった', r.oppKind === 'none', () => { r.oppKind = r.oppKind === 'none' ? 'move' : 'none'; if (r.oppKind !== 'move') r.oppMove = ''; redraw('rOppMove'); })),
+        h('div', { class: 'rrow' }, f2('ターン後のHP（%）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, oppHp, h('span', { class: 'mute' }, '%'))),
+          h('span', { class: 'mute' }, 'ターン前 ' + r.before.opp_pct + '%'), dmgOpp))),
+    h('div', { class: 'rrow' }, h('span', { class: 'rklab' }, '先に動いたのは'),
+      [['me', '自分'], ['opp', '相手'], ['', '分からない・片方しか動かなかった']].map(([v, n]) => h('label', { class: 'chk' },
+        h('input', { type: 'radio', name: 'rOrder', checked: r.order === v, onchange: () => { r.order = v; } }), n)),
+      h('span', { class: 'note' }, '同じ優先度の技どうしのときだけ、相手の素早さの手がかりになります。')),
+    dtl('rdet', '詳細（急所・メガシンカ・ダメージに技以外が混ざるとき）', h('div', { class: 'bx' },
+      chk('自分の技が急所に当たった', 'myCrit'), chk('相手の技が急所に当たった', 'oppCrit'),
+      m.mega_name && !m.mega_done ? chk('自分がこのターンにメガシンカした', 'megaMe') : '', !o.mega_done ? chk('相手がこのターンにメガシンカした', 'megaOpp') : '',
+      chk('自分のHPの増減に、技以外（やけど・どく・すなあらし・たべのこし・反動など）が混ざる', 'skipMe'),
+      chk('相手のHPの増減に、技以外が混ざる', 'skipOpp')), false),
+    h('div', { class: 'rbtn' },
+      h('button', { class: 'btn pri', type: 'button', onclick: confirmResult }, '確定して次のターンへ'),
+      h('button', { class: 'btn', type: 'button', onclick: closeResult }, 'やめる'),
+      h('button', { class: 'btn', type: 'button', title: '何も記録せずに、ターン数だけ進めます', onclick: () => { closeResult(); nextTurn(); } }, '結果を入れずに次のターンへ'),
+      h('span', { class: 'note' }, '確定すると、HP・見えた技・メガシンカを左の入力に反映し、ターンを進めます。')));
+}
+function confirmResult() {
+  const r = R.res; if (!r) return;
+  const bt = S.battle, m = S.me[r.meIdx], o = S.opp[r.oppIdx];
+  let oppJa = '';
+  if (r.oppKind === 'move' && (r.oppMove || '').trim()) {
+    oppJa = resolveMove(r.oppMove);
+    if (!oppJa) { toast('相手の技名が辞書にありません: 「' + r.oppMove + '」。候補から選んでください。'); focusId('rOppMove'); return; }
+  }
+  const myMove = r.myKind === 'move' ? r.myMove : '';
+  const rec = ({ turn: r.turn, my_idx: r.meIdx, opp_name: o.name, my_move: myMove, opp_move: oppJa,
+    order: (myMove && oppJa) ? r.order : '', me_hp: [r.before.me_hp, r.meAfter], opp_pct: [r.before.opp_pct, r.oppAfter],
+    my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: r.myHits ? +r.myHits : null, opp_hits: r.oppHits ? +r.oppHits : null,
+    // 交代したときは、相手の技を受けたのも、自分の技が当たったのも別のポケモン。ダメージの手がかりに使わない
+    skip_dmg_to_me: r.skipMe || r.myKind === 'switch', skip_dmg_to_opp: r.skipOpp || r.oppKind === 'switch',
+    me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: r.before.field,
+    me_mega: r.before.me_mega || r.megaMe, opp_mega: r.before.opp_mega || r.megaOpp,
+    reco: (R.turn && R.turn.res && R.turn.res.recommend && !R.turnStale) ? { label: R.turn.res.recommend.label, value: R.turn.res.recommend.value } : null });
+  bt.history = (bt.history || []).concat([rec]).slice(-40);
+  // 左の入力に反映
+  m.hp = r.meAfter; o.hp_pct = r.oppAfter;
+  if (r.megaMe) m.mega_done = true;
+  if (r.megaOpp) o.mega_done = true;
+  if (oppJa && !o.moves.some(x => nk(x) === nk(oppJa))) {
+    const names = o.moves.filter(x => x.trim());
+    if (names.length < 4) o.moves = padMoves(names.concat([oppJa])); else toast('相手の見えた技が4つあるので、「' + oppJa + '」は見えた技に足していません（型の推定には使います）。');
+  }
+  bt.turn += 1; S.me.forEach(x => { x.fresh = false; }); S.opp.forEach(x => { x.fresh = false; });
+  R.res = null; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
+  renderBattle(); touch(); runInfer();
+  const gone = [];
+  if (r.meAfter <= 0) gone.push('自分の' + m.species_ja + 'が倒れました。次に出すポケモンを「場のポケモン」で選んでください');
+  if (r.oppAfter <= 0) gone.push('相手の' + o.name + 'が倒れました。次に出た相手を「場のポケモン」で選んでください');
+  toast(gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。交代があれば「場のポケモン」を直し、状態・ランクを直してから「推奨を出す」。');
+  if (gone.length) focusId(r.meAfter <= 0 ? 'bMeAct' : 'bOppAct');
+  else if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
+}
+
+/* ---- 相手の型の推定（右の上）。サーバーが history から作る */
+async function runInfer() {
+  const tok = R.inferTok = (R.inferTok || 0) + 1;
+  let j;
+  try { j = await api('/api/infer', buildTurnReq()); } catch (e) { R.infer = { error: e.message }; renderInfer(); renderLog(); return; }
+  if (tok !== R.inferTok) return;
+  R.infer = j.errors && j.errors.length ? { error: j.errors[0] } : j.infer; renderInfer(); renderLog();
+}
+function undoObs(all) {
+  const bt = S.battle; bt.history = all ? [] : (bt.history || []).slice(0, -1);
+  R.infer = null; save(); renderInfer(); renderLog(); if (bt.history.length) runInfer();
+}
+function renderInfer() {
+  const box = $('#bInfer'); if (!box) return; box.replaceChildren();
+  const hist = S.battle.history || [], I = R.infer;
+  const head = h('div', { class: 'sec', style: 'margin-top:0' }, '相手の型の推定', h('span', { class: 'note', style: 'font-weight:400' }, '　観測 ' + hist.length + '件'));
+  if (!hist.length) { box.append(head, h('div', { class: 'mute' }, '「ターンの結果を入れる」で、相手が出した技と受けた・与えたダメージを入れると、ここに相手の持ち物・特性・性格と能力ポイントの有力候補が出ます。')); return; }
+  if (hist.length) head.append(h('span', { style: 'font-weight:400' }, ' ', h('button', { class: 'mini', type: 'button', onclick: () => undoObs(false) }, '最後の観測を取り消す'), ' ', h('button', { class: 'mini', type: 'button', onclick: () => { if (confirm('観測をすべて消します。よろしいですか？')) undoObs(true); } }, 'すべて消す')));
+  box.append(head);
+  if (!I) { box.append(h('div', { class: 'mute' }, '計算中…')); return; }
+  if (I.error) { box.append(h('div', { class: 'err' }, '× ' + I.error)); return; }
+  const chips = (title, arr) => arr.length ? h('div', { class: 'il' }, h('b', {}, title), arr.map((x, i) => h('span', { class: 'chip' + (i === 0 && x.p >= 0.5 ? ' top' : '') }, x.name + ' ' + wp(x.p) + '%'))) : '';
+  let shown = 0;
+  for (const mo of I.mons) {
+    if (!mo.n_obs && I.mons.length > 1) continue;
+    shown++;
+    const kn = [].concat(mo.known.item ? ['持ち物 ' + mo.known.item] : [], mo.known.ability ? ['特性 ' + mo.known.ability] : [], mo.known.moves.length ? ['見えた技 ' + mo.known.moves.join('・')] : []);
+    const el = h('div', { class: 'im' }, h('h4', {}, mo.species_ja, h('span', { class: 'note', style: 'font-weight:400' }, '　使えた観測 ' + mo.n_obs + '件' + (mo.n_obs ? '・有効な候補 ' + mo.ess + '/' + mo.n_cands : '（観測が無いので使用率どおり）'))),
+      kn.length ? h('div', { class: 'il note' }, '判明: ' + kn.join(' ／ ')) : '',
+      chips('持ち物', mo.item), chips('特性', mo.ability), chips('未確認の技', mo.move),
+      mo.spread.length ? h('div', { class: 'il' }, h('b', {}, '性格・能力ポイント'), mo.spread.map((x, i) => h('span', { class: 'chip' + (i === 0 && x.p >= 0.5 ? ' top' : '') }, x.nature + ' ' + x.text + ' ' + wp(x.p) + '%'))) : '');
+    box.append(el);
+  }
+  if (!shown) box.append(h('div', { class: 'mute' }, 'まだ使える観測がありません。'));
+  box.append(h('div', { class: 'note' }, 'ターンごとの詳しい内訳（そのダメージと合う型の表）は、下の「戦闘ログ」にあります。'));
+  const sk = (I.notes || []).filter(n => n.skipped.length);
+  if (sk.length) box.append(dtl('skips', '使わなかった観測（' + sk.reduce((a, n) => a + n.skipped.length, 0) + '件）', h('ul', { class: 'sk' }, sk.flatMap(n => n.skipped.map(s => h('li', {}, 'ターン' + n.turn + ': ' + s)))), false));
+  box.append(h('div', { class: 'note' }, '確率は、使用率などから作った候補' + ((I.mons[0] || {}).n_cands || '') + '通りのうち、観測と矛盾しないものの重みです。観測が少ないうちは目安で、外れることもあります。'));
+}
+
+/* ---- 戦闘ログ（ターンごと）。出来事ごとに、受けた・与えたダメージと合う型の場合分けの表を出す */
+function renderLog() {
+  const box = $('#bLog'); if (!box) return; box.replaceChildren();
+  const hist = S.battle.history || [], I = R.infer;
+  box.append(h('h2', {}, '戦闘ログ'), h('div', { class: 'note' }, 'ターンの結果を入れるたびに、起きたことと、そのダメージ・行動順から分かる相手の型の可能性が貯まります。表の ○ は、その型の場合のダメージ（素早さ）の範囲に、実際の数字が入る型です。'));
+  if (!hist.length) { box.append(h('div', { class: 'mute', style: 'margin-top:6px' }, 'まだありません。「ターンの結果を入れる」で最初のターンを入れてください。')); return; }
+  if (!I || !I.log) { box.append(h('div', { class: 'mute', style: 'margin-top:6px' }, I && I.error ? '× ' + I.error : '計算中…')); return; }
+  const L = I.log.slice().reverse();
+  L.forEach((t, k) => {
+    const hpTxt = (a, unit) => a ? a[0] + ' → ' + a[1] + unit + '（' + (a[0] - a[1] >= 0 ? '−' : '＋') + Math.abs(a[0] - a[1]) + unit + '）' : '';
+    const el = h('div', { class: 'lt' }, h('h3', {}, 'ターン' + t.turn, t.order ? h('span', { class: 'note', style: 'font-weight:400' }, '先に動いたのは ' + (t.order === 'me' ? '自分' : '相手')) : '',
+      t.reco ? h('span', { class: 'note', style: 'font-weight:400' }, 'そのときの推奨: ' + t.reco.label + '（' + wp(t.reco.value) + '%）') : ''));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + (t.crit[1] ? '（急所）' : '') + ' → 自分の' + t.me_ja + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など'));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + (t.crit[0] ? '（急所）' : '') + ' → 相手の' + t.opp_ja + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など'));
+    t.events.forEach((ev, i) => {
+      const o = ev.only || {}, g = ev.grid;
+      const why = [];
+      if (o.item) {
+        why.push('この観測だけと合う型は、候補の ' + wp(o.match) + '%。');
+        if (o.invest.length) why.push(o.invest.map(x => x.name + ' ' + wp(x.p) + '%').join('、') + '。');
+        if (o.nature.length) why.push('性格: ' + o.nature.map(x => x.name + ' ' + wp(x.p) + '%').join('・') + '。');
+        if (o.item.length) why.push('持ち物: ' + o.item.map(x => x.name + ' ' + wp(x.p) + '%').join('・') + '。');
+      } else why.push('この観測と合う候補がありませんでした（候補の外の型、または想定外の効果の可能性）。');
+      const tb = h('table', { class: 'gr' }); tb.append(h('thead', {}, h('tr', {}, h('th', {}, '場合分け'), g.cols.map(c => h('th', {}, c)))));
+      tb.append(h('tbody', {}, g.rows.map(r => h('tr', {}, h('td', {}, r.label), r.cells.map(c => h('td', { class: c.ok ? 'ok' : 'ng' }, c.range + (c.ok ? ' ○' : ' ×')))))));
+      el.append(dtl('lg' + t.turn + '_' + i, ev.label + '　→ どんな型なら起こるか', h('div', { class: 'bx', style: 'display:block' }, h('div', { class: 'why' }, why.join(' ')), h('div', { class: 'note' }, g.head), h('div', { class: 'scroll' }, tb)), k === 0));
+    });
+    if (t.skipped.length) el.append(h('div', { class: 'sk2' }, '使わなかった観測: ' + t.skipped.join(' ／ ')));
+    box.append(el);
+  });
+}
+
+/* ---- 場のポケモンの切り替え（成功したら true。画面の作り直しは呼び出し側） */
+function setMyActive(i) {
+  const bt = S.battle; if (bt.active === i) return false;
+  if (hpNow(S.me[i]) <= 0) { toast('倒れているポケモンは場に出せません。'); return false; }
+  bt.brought = bt.brought || [];
+  if (!bt.brought.includes(i)) { if (bt.brought.length >= 3) { toast('選出した3匹の中から選んでください（「選出」のチェックを直せます）。'); return false; } bt.brought.push(i); }
+  S.me[bt.active] && (S.me[bt.active].fresh = false);
+  bt.active = i; S.me[i].fresh = true; S.me[i].boosts = {};   // 交代で出たら、ランクは元に戻る（引き継ぎ技は手で直す）
+  return true;
+}
+function setOppActive(i) {
+  const bt = S.battle;
+  if (i < 0) { if (bt.oppActive < 0) return false; const p = S.opp[bt.oppActive]; if (p) p.fresh = false; bt.oppActive = -1; return true; }
+  const o = S.opp[i];
+  if (!o || !o.name.trim() || bt.oppActive === i) return false;
+  if (!o.seen && S.opp.filter(x => x.seen).length >= 3) { toast('相手の選出は3匹までです。違うときは、先に「ほかに出た相手」の「出ていない」を押してください。'); return false; }
+  const prev = S.opp[bt.oppActive]; if (prev) prev.fresh = false;
+  o.seen = true; bt.oppActive = i; o.fresh = true; o.boosts = {};
+  return true;
+}
+
+/* ---- 自分 */
+function meHpInput(m, bar, id) {
+  const mx = hpMax(m);
+  return h('input', { type: 'number', class: 'hp', id: id, min: 0, max: mx, value: hpNow(m), inputmode: 'numeric', 'aria-label': m.species_ja + 'のHP（実数）', onfocus: selectAll, onkeydown: onEnter,
+    oninput: e => { const v = e.target.value; m.hp = v === '' ? undefined : Math.max(0, Math.min(mx, Math.round(+v))); setBar(bar, hpNow(m) / mx); bChanged(); },
+    onchange: e => { e.target.value = hpNow(m); } });
+}
+function renderBMe() {
+  const bt = S.battle, box = $('#bMe'); box.replaceChildren();
+  const hd = h('div', { class: 'bh' }, h('h2', {}, '自分')); box.append(hd);
+  if (!S.me.length) { box.append(h('div', { class: 'mute' }, '自分の6匹が未読み込みです。「試合の準備」で読み込んでください。')); return; }
+  if (bt.active >= S.me.length) bt.active = 0;
+  bt.brought = (bt.brought || []).filter(i => i < S.me.length);
+  if (!bt.brought.length) {   // 選出の推奨が出ていれば、それを初期値にする
+    const ord = R.rec && R.rec.recommend && R.rec.recommend.order;
+    if (ord && ord.every(i => i < S.me.length)) { bt.brought = ord.slice(); bt.active = ord[0]; if (S.me[bt.active].fresh === undefined) S.me[bt.active].fresh = true; save(); }
+  }
+  if (bt.brought.length && !bt.brought.includes(bt.active)) bt.active = bt.brought[0];
+  const ok = bt.brought.length === 3;
+  hd.append(h('span', { class: 'note' + (ok ? '' : ' wrn') }, ok ? '選出: ' + bt.brought.map(i => S.me[i].species_ja).join('・') : '選出が未指定です。下の「選出」で3匹を選んでください。'));
+  const m = S.me[bt.active], mx = hpMax(m), pool = bt.brought.length ? bt.brought : S.me.map((_, i) => i);
+  const bar = barEl(hpNow(m) / mx);
+  const actSel = h('select', { id: 'bMeAct', 'aria-label': '場の自分のポケモン', onchange: e => { const ch = setMyActive(+e.target.value); renderBMe(); if (ch) bChanged(); focusId('bMeAct'); } },
+    pool.map(i => h('option', { value: i, selected: i === bt.active }, S.me[i].species_ja + (hpNow(S.me[i]) <= 0 ? '（瀕死）' : ''))));
+  box.append(h('div', { class: 'brow' },
+    f2('場のポケモン', actSel),
+    f2('HP（実数）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, meHpInput(m, bar, 'bMeHp'), h('span', { class: 'mute' }, '/ ' + mx))),
+    f2('状態', statusSel(m, bChanged))), bar, boostEditor(m, bChanged));
+  // 詳細（条件があるものだけ）
+  const fr = m.fresh === undefined ? bt.turn === 1 : !!m.fresh, parts = [];
+  if (m.mega_done) parts.push('メガ済'); if (m.locked) parts.push('こだわり中'); if (fr) parts.push('出たばかり');
+  const bx = h('div', { class: 'bx' });
+  if (m.mega_name) bx.append(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!m.mega_done, onchange: e => { m.mega_done = e.target.checked; renderBMe(); bChanged(); } }), 'メガシンカ済み'));
+  if (CHOICE.includes(m.item)) bx.append(f2('こだわり中の技', selectOf([['', 'なし（出たばかり）']].concat(m.moves.map((mv, k) => [mv, m.moves_ja[k]])), m.locked || '', v => { m.locked = v; bChanged(); })));
+  bx.append(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: fr, onchange: e => { m.fresh = e.target.checked; bChanged(); } }), '場に出たばかり（ねこだまし等の判定用）'));
+  box.append(dtl(null, '詳細' + (parts.length ? '（' + parts.join('・') + '）' : ''), bx, false, 'cond bdet'));
+  // 控え（選出した、場にいない2匹）
+  const bench = bt.brought.filter(i => i !== bt.active);
+  if (bench.length) box.append(h('div', { class: 'bench' }, h('div', { class: 'bhd' }, '控え'), bench.map(i => {
+    const b = S.me[i], bx2 = hpMax(b), bb = barEl(hpNow(b) / bx2);
+    return h('div', { class: 'brw' + (hpNow(b) <= 0 ? ' down' : '') }, h('span', { class: 'bn' }, b.species_ja, b.mega_done ? h('span', { class: 'tag seen' }, 'メガ') : ''),
+      meHpInput(b, bb, null), h('span', { class: 'mute' }, '/ ' + bx2), statusSel(b, bChanged));
+  })));
+  // 選出（3匹）。未指定のときは開いておく
+  const sel = h('div', { class: 'bx' }, S.me.map((x, i) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'bBr' + i, checked: bt.brought.includes(i), onchange: e => {
+    const on = e.target.checked;
+    if (on && bt.brought.length >= 3) { e.target.checked = false; toast('選出は3匹までです。'); return; }
+    bt.brought = on ? bt.brought.concat([i]) : bt.brought.filter(v => v !== i);
+    if (!on && bt.active === i) bt.active = bt.brought[0] ?? 0;
+    renderBMe(); bChanged(); focusId('bBr' + i); } }), x.species_ja)));
+  box.append(dtl(null, '選出（' + bt.brought.length + '/3）', sel, !ok, 'cond bdet'));
+}
+
+/* ---- 相手 */
+const padMoves = a => { const r = a.filter(x => x.trim()).slice(0, 4); while (r.length < 4) r.push(''); return r; };
+function movesEditor(o) {
+  const wrap = h('div', { class: 'mvs' });
+  const names = () => o.moves.filter(x => x.trim());
+  const add = v => {
+    v = v.trim(); if (!v) return false;
+    if (names().some(x => nk(x) === nk(v))) return true;
+    if (names().length >= 4) { toast('見えた技は4つまでです。'); return false; }
+    o.moves = padMoves(names().concat([v])); return true;
+  };
+  const draw = refocus => {
+    wrap.replaceChildren();
+    wrap.append(h('span', { class: 'rklab' }, '見えた技'));
+    names().forEach(mv => wrap.append(h('span', { class: 'chipx' }, mv, h('button', { type: 'button', class: 'x', 'aria-label': mv + 'を消す',
+      onclick: () => { o.moves = padMoves(names().filter(x => x !== mv)); draw(true); bChanged(); } }, '×'))));
+    const full = names().length >= 4;
+    const el = h('input', { type: 'text', id: 'bMoveIn', placeholder: full ? '4つ見えています' : '技名を入れて Enter', disabled: full, autocomplete: 'off' });
+    const ac = autocomplete(el, () => (R.meta ? R.meta.moves : []), v => { if (add(v)) { draw(true); bChanged(); } });
+    ac.classList.add('grow');
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+      e.preventDefault(); if (add(el.value)) { draw(true); bChanged(); }
+    });
+    wrap.append(ac);
+    if (refocus && !full) el.focus();
+  };
+  R.flushMove = () => { const el = $('#bMoveIn'); if (el && el.value.trim() && add(el.value)) { draw(false); bChanged(); } };   // 入れかけの技名も、推奨を出すときに拾う
+  draw(false); return wrap;
+}
+function oppHpInput(o, bar, id) {
+  return h('input', { type: 'number', class: 'hp', id: id, min: 0, max: 100, value: o.hp_pct, inputmode: 'numeric', 'aria-label': o.name + 'のHP（%）', onfocus: selectAll, onkeydown: onEnter,
+    oninput: e => { const v = e.target.value; o.hp_pct = v === '' ? 100 : Math.max(0, Math.min(100, Math.round(+v))); setBar(bar, o.hp_pct / 100); bChanged(); },
+    onchange: e => { e.target.value = o.hp_pct; } });
+}
+function renderBOpp() {
+  const bt = S.battle, box = $('#bOpp'); box.replaceChildren();
+  const named = S.opp.map((o, i) => [o, i]).filter(([o]) => o.name.trim());
+  const hd = h('div', { class: 'bh' }, h('h2', {}, '相手')); box.append(hd);
+  if (!named.length) { box.append(h('div', { class: 'mute' }, '相手の6匹が未入力です。「試合の準備」で入れてください。')); return; }
+  if (bt.oppActive >= 0 && !(S.opp[bt.oppActive] && S.opp[bt.oppActive].name.trim())) bt.oppActive = -1;
+  hd.append(h('span', { class: 'note' }, '出た相手 ' + named.filter(([o]) => o.seen).length + '/3'));
+  const o = S.opp[bt.oppActive];
+  const actSel = h('select', { id: 'bOppAct', 'aria-label': '場の相手のポケモン', onchange: e => { setOppActive(+e.target.value); renderBOpp(); bChanged(); focusId('bOppAct'); } },
+    h('option', { value: -1 }, '（選んでください）'),
+    named.map(([x, i]) => h('option', { value: i, selected: i === bt.oppActive }, x.name + (x.seen ? '' : '（まだ出ていない）'))));
+  if (!o) {
+    box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel)), h('div', { class: 'note', style: 'margin-top:6px' }, '場に出ている相手を選ぶと、HP・状態・見えた技を入れられます。'));
+  } else {
+    const bar = barEl(o.hp_pct / 100);
+    box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel), f2('HP（%）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, oppHpInput(o, bar, 'bOppHp'), h('span', { class: 'mute' }, '%'))),
+      f2('状態', statusSel(o, bChanged))), bar, boostEditor(o, bChanged), movesEditor(o));
+    const L = key => () => (R.meta ? R.meta[key] : []);
+    const itEl = h('input', { type: 'text', placeholder: '分かれば', value: o.item || '', autocomplete: 'off', oninput: e => { o.item = e.target.value; bChanged(); } });
+    const abEl = h('input', { type: 'text', placeholder: '分かれば', value: o.ability || '', autocomplete: 'off', oninput: e => { o.ability = e.target.value; bChanged(); } });
+    const itAc = autocomplete(itEl, L('items'), v => { o.item = v; bChanged(); }), abAc = autocomplete(abEl, L('abilities'), v => { o.ability = v; bChanged(); });
+    itAc.classList.add('grow'); abAc.classList.add('grow');
+    const parts = []; if (o.item) parts.push(o.item); if (o.ability) parts.push(o.ability); if (o.item_gone) parts.push('持ち物なし'); if (o.mega_done) parts.push('メガ済');
+    box.append(dtl(null, '詳細' + (parts.length ? '（' + parts.join('・') + '）' : '（持ち物・特性・メガ）'), h('div', { class: 'bx' },
+      f2('持ち物', itAc, 'div'), f2('特性', abAc, 'div'),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.item_gone, onchange: e => { o.item_gone = e.target.checked; renderBOpp(); bChanged(); } }), '持ち物を使った・落とされた'),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.mega_done, onchange: e => { o.mega_done = e.target.checked; renderBOpp(); bChanged(); } }), 'メガシンカした'),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.fresh, onchange: e => { o.fresh = e.target.checked; bChanged(); } }), '場に出たばかり')), false, 'cond bdet'));
+  }
+  const others = named.filter(([x, i]) => x.seen && i !== bt.oppActive);
+  if (others.length) box.append(h('div', { class: 'bench' }, h('div', { class: 'bhd' }, 'ほかに出た相手'), others.map(([x, i]) => {
+    const bb = barEl(x.hp_pct / 100);
+    return h('div', { class: 'brw' + (x.hp_pct <= 0 ? ' down' : '') }, h('span', { class: 'bn' }, x.name), oppHpInput(x, bb, null), h('span', { class: 'mute' }, '%'), statusSel(x, bChanged),
+      h('button', { class: 'mini', type: 'button', title: '見えた扱いを取り消す', onclick: () => { x.seen = false; x.fresh = false; renderBOpp(); bChanged(); } }, '出ていない'));
+  })));
+}
+function renderBattle() { renderBTop(); renderBField(); renderBMe(); renderBOpp(); renderResult(); renderInfer(); renderLog(); renderTurnOut(); }
+
+function buildTurnReq() {
+  const bt = S.battle;
+  const mons = [];
+  S.opp.forEach((o, i) => {
+    if (o.seen && o.name.trim()) mons.push({ name: o.name, hp_pct: o.hp_pct, status: o.status || '', boosts: o.boosts || {}, moves_seen: o.moves.filter(x => x.trim()), item: o.item, ability: o.ability || '',
+      mega: !!o.mega_done, fresh: o.fresh, item_gone: !!o.item_gone, active: i === bt.oppActive });
+  });
+  return { turn: bt.turn, me: S.me, active: bt.active, brought: bt.brought || [], time_limit: bt.limit, history: bt.history || [],
+    me_state: S.me.map(m => ({ hp: m.hp === undefined || m.hp === '' ? null : m.hp, status: m.status || '', boosts: m.boosts || {}, mega_done: !!m.mega_done, fresh: m.fresh, locked: m.locked || '' })),
+    opp: { preview: S.opp.map(o => o.name), mons }, field: S.field };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function runTurn() {
+  const err = $('#bErr'); err.replaceChildren();
+  if (R.flushMove) R.flushMove();
+  const tok = R.turnTok = (R.turnTok || 0) + 1;
+  if (R.turn && R.turn.job) api('/api/turn_stop', { job: R.turn.job }).catch(() => {});
+  $('#bState').textContent = '確定情報を計算中…';
+  runInfer();
+  let j;
+  const fail = msgs => { msgs.forEach(x => err.append(h('div', { class: 'err errbox' }, '× ' + x))); $('#bState').textContent = ''; };
+  try { j = await api('/api/turn', buildTurnReq()); } catch (e) { fail([e.message]); return; }
+  if (tok !== R.turnTok) return;
+  if (j.errors.length) { fail(j.errors); return; }
+  R.turn = { confirm: j.confirm, job: j.job, limit: j.limit, res: null, running: true }; R.turnStale = false; $('#bState').textContent = '';
+  renderTurnOut();
+  try {
+    for (;;) {
+      await sleep(400);
+      if (tok !== R.turnTok) return;
+      const v = await api('/api/turn?job=' + j.job);
+      if (tok !== R.turnTok) return;
+      if (v.errors && v.errors.length) { err.append(h('div', { class: 'err errbox' }, '× ' + v.errors[0])); break; }
+      R.turn.res = v; R.turn.running = v.state === 'running'; renderTurnOut();
+      if (v.state !== 'running') break;
+    }
+  } catch (e) { err.append(h('div', { class: 'err errbox' }, '× ' + e.message)); }
+  if (tok === R.turnTok) { R.turn.running = false; renderTurnOut(); }
+}
+async function stopTurn() { if (R.turn && R.turn.job) { try { await api('/api/turn_stop', { job: R.turn.job }); } catch (e) { /* 次の確認で分かる */ } } }
+
+/* ---- 右: 推奨（いちばん上・目立たせる）→ 行動の表 → 確定情報 → 補足。探索中は0.4秒ごとに作り直される */
+const stopBtn = () => h('button', { class: 'mini', type: 'button', onclick: stopTurn }, '探索を止める');
+const wp = v => Math.round(v * 100);
+function winCell(v, se) { return h('span', { style: 'white-space:nowrap' }, h('span', { class: 'wbar' }, h('i', { style: 'width:' + wp(v) + '%' })), h('b', {}, wp(v) + '%'), se != null && se > 0.004 ? h('span', { class: 'note' }, ' ±' + Math.round(se * 200)) : ''); }
+function confirmDmgTable(rows) {
+  const t = h('table'); t.append(h('thead', {}, h('tr', {}, h('th', {}, '技'), h('th', {}, 'ダメージ（最大HP比）'), h('th', {}, '確定数（いまのHP）'))));
+  t.append(h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, r.move_ja, r.seen === true ? h('span', { class: 'tag seen' }, '見えた') : r.seen === false ? h('span', { class: 'tag est' }, '推定') : ''),
+    r.status_move ? h('td', { colspan: 2, class: 'mute' }, '変化技') : r.error ? h('td', { colspan: 2, class: 'wrn' }, r.error) : [h('td', {}, pct(r) + '（' + num(r) + '）'), h('td', {}, koEl(r.ko))]))));
+  return h('div', { class: 'scroll' }, t);
+}
+function renderTurnOut() {
+  const out = $('#bOut'); out.replaceChildren();
+  const T = R.turn, stale = !!(T && R.turnStale);
+  $('#bStale').hidden = !stale; $('#bResWrap').classList.toggle('isstale', stale);
+  if (!T) {
+    out.append(h('div', { class: 'mute' }, '左の入力を直して「推奨を出す」（HP欄で Enter）を押すと、ここに推奨と確定情報が出ます。'));
+    if (!S.me.length || !S.opp.some(o => o.name.trim())) out.append(h('div', { class: 'wrn', style: 'margin-top:6px' }, '先に「試合の準備」で、自分の6匹と相手の6匹を入れてください。'));
+    return;
+  }
+  const c = T.confirm, res = T.res;
+  // ---- 推奨（探索中は更新される）
+  if (!res || !res.n_worlds) {
+    out.append(h('div', { class: 'sec', style: 'margin-top:0' }, '推奨（自作ボットの物差しでの勝率）'));
+    out.append(h('div', { class: 'mute' }, T.running ? '探索を始めました。最初の結果を待っています…（下の確定情報は先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
+    if (res && res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
+  } else {
+    const run = res.state === 'running', rc = res.recommend;
+    out.append(h('div', { class: 'note' }, run ? [stopBtn(), ' '] : '', '推奨（自作ボットの物差しでの勝率）　' + (run ? '探索中… ' : res.state === 'error' ? '探索でエラー ' : res.state === 'stopped' ? '止めました ' : '完了 ')
+      + res.n_worlds + '通りの相手の型で計算・' + res.elapsed + '秒（上限' + res.limit + '秒）'));
+    out.append(h('div', { class: 'prog' }, h('i', { style: 'width:' + Math.min(100, Math.round(res.elapsed / res.limit * 100)) + '%' })));
+    if (res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
+    out.append(h('div', { class: 'hero' }, h('span', { class: 'act' }, rc.label), h('span', {}, '推定勝率 ', h('span', { class: 'wr' }, wp(rc.value) + '%')),
+      rc.close ? h('span', { class: 'wrn' }, '次点と差が小さい') : ''));
+    const pt = (res.rows[0] && res.rows[0].pivot_targets) || [];
+    if (pt.length) out.append(h('div', { style: 'margin:4px 0' }, h('b', {}, '交代先のおすすめ: '), pt.map((t, i) => h('span', { class: 'chip' + (i === 0 ? ' best' : '') }, t.label.replace('に交代', '') + ' ' + wp(t.value) + '%')), h('span', { class: 'note' }, '（この技を使ったあとに出す場合の推定勝率）')));
+    if (rc.reasons.length) out.append(h('ul', { class: 'rs' }, rc.reasons.map(r => h('li', {}, r))));
+    const t = h('table', { class: 'acts' });
+    t.append(h('thead', {}, h('tr', {}, h('th', {}, '行動'), h('th', {}, '推定勝率（±は誤差の目安）'), h('th', {}, '相手の主な反応（見込み → 勝率）'), h('th', {}, '最も悪い反応'))));
+    t.append(h('tbody', {}, res.rows.map((r, k) => h('tr', { style: k === 0 ? 'background:var(--soft)' : '' },
+      h('td', {}, h('b', {}, r.label), k === 0 ? h('span', { class: 'tag seen' }, '推奨') : '',
+        (r.pivot_targets || []).length ? h('div', { class: 'note' }, '交代先の候補: ', r.pivot_targets.map((t, i) => h('span', { class: 'chip' + (i === 0 ? ' best' : '') }, t.label.replace('に交代', '') + ' ' + wp(t.value) + '%'))) : ''),
+      h('td', {}, winCell(r.value, r.se), h('div', { class: 'note' }, '最善とした世界 ' + r.best_in + '/' + res.n_worlds)),
+      h('td', {}, r.top_replies.slice(0, 2).map(x => h('div', {}, x.label + '（' + wp(x.p) + '%）→ ' + wp(x.value) + '%'))),
+      h('td', {}, r.worst ? r.worst.label + '（' + wp(r.worst.p) + '%）→ ' + wp(r.worst.value) + '%' : '—')))));
+    out.append(h('div', { class: 'scroll' }, t));
+  }
+  // ---- 確定情報（探索より先に出る）
+  const sp = c.speed;
+  out.append(h('div', { class: 'sec' }, '確定情報（想定した相手の型での計算）'));
+  out.append(h('div', { class: 'box' }, '自分 ', h('b', {}, c.me.species_ja), c.me.mega_assumed ? h('span', { class: 'tag est' }, 'メガシンカ後で計算') : '', ' HP ' + c.me.hp + '/' + c.me.max_hp + '　対　相手 ', h('b', {}, c.opp.species_ja), ' HP ' + c.opp.hp_pct + '%（想定 ' + c.opp.hp + '/' + c.opp.max_hp + '）'
+    + '　持ち物: ' + (c.opp.item_ja || 'なし') + (c.opp.item_known ? '' : '（推定）') + '　特性: ' + c.opp.ability_ja + (c.opp.ability_known ? '' : '（推定）')));
+  out.append(h('div', { style: 'margin:6px 0' }, '素早さ: 自分 ' + sp.me + ' ／ 相手（想定）' + sp.opp_assumed + ' → ', h('span', { class: 'pill ' + (sp.order.includes('こちら') ? 'me' : sp.order.includes('相手') ? 'opp' : 'tie') }, sp.order + (sp.trick_room ? '（トリックルーム）' : '')),
+    sp.contested ? h('span', { class: 'wrn' }, '　※相手が最速（' + sp.opp_fastest + '）なら「' + sp.order_if_fastest + '」') : ''));
+  out.append(h('div', { class: 'pair' }, h('div', {}, h('b', {}, '自分の技 → 相手'), confirmDmgTable(c.me_to_opp)), h('div', {}, h('b', {}, '相手の技 → 自分'), confirmDmgTable(c.opp_to_me))));
+  if ((c.notes_opp || []).length) out.append(h('div', { class: 'note wrn' }, '注意（相手）: ' + c.notes_opp.join('／')));
+  if (!res || !res.n_worlds) return;
+  // ---- 補足（折りたたみ。開閉は覚える）
+  const oa = res.opp_assumption;
+  const chipsOf = (title, arr) => h('div', {}, h('b', {}, title + ': '), arr.map(x => h('span', { class: 'chip' }, x.name + ' ' + wp(x.p) + '%')));
+  out.append(dtl('oa', '相手の型の想定（世界ごとに使用率と見えた情報からサンプルした割合）', h('div', { class: 'bx', style: 'display:block' }, chipsOf('持ち物', oa.item), chipsOf('特性', oa.ability), chipsOf('技', oa.move)), false));
+  const mx = res.matrix;
+  if (mx.cols.length) {
+    const tb = h('table', { class: 'mx' });
+    tb.append(h('thead', {}, h('tr', {}, h('th', {}, ''), mx.cols.map(cc => h('th', {}, cc.label + '（' + wp(cc.p) + '%）')))));
+    tb.append(h('tbody', {}, res.rows.map((r, i) => h('tr', {}, h('th', { class: 'rowh' }, r.label), mx.cells[i].map(v => h('td', { style: v == null ? '' : heat(v * 100) + ';cursor:default;text-align:center' }, v == null ? '—' : wp(v) + '%'))))));
+    out.append(dtl('mx', '自分の行動 × 相手の行動の表（自分の勝率）', h('div', { class: 'bx scroll' }, tb), false));
+  }
+  out.append(h('div', { class: 'note', style: 'margin-top:8px' }, '勝率は、自作ボットの模擬対戦の評価（−1〜＋1）を0〜100%に直した値で、確率として較正したものではありません（自作ボットの物差し）。相手の反応は「やや合理的に選ぶ」と仮定しています。1手先の読みと、その先16ターンの簡易な模擬対戦です。'));
+}
+
+/* ---------------------------------------------------------------- 起動 */
+async function init() {
+  renderMe(); renderPartySel(); renderOpp(); renderField();
+  await MODE;
+  try {
+    const m = await api('/api/meta'); R.meta = m; if (!LOCAL) $('#ver').textContent = m.version;
+    const fill = (id, list) => $(id).replaceChildren(...list.map(x => h('option', { value: x.ja })));
+    fill('#dl-species', m.species); fill('#dl-moves', m.moves); fill('#dl-items', m.items);
+    R.sets = new Set();
+    m.species.forEach(x => { R.sets.add(nk(x.ja)); R.sets.add(x.en.toLowerCase().replace(/[^a-z0-9]/g, '')); });
+    renderOpp();
+  } catch (e) { toast('起動データを読めませんでした: ' + e.message); }
+  if (location.hash.startsWith('#h=')) {        // Champions Tools の「推奨ツールに渡す」から開かれた
+    const hv = location.hash; history.replaceState(null, '', location.pathname + location.search);   // 再読み込みで二重に取り込まない
+    showTab('prep'); await applyHandoff(hv);
+  }
+}
+init();
+</script>
+</body>
+</html>
