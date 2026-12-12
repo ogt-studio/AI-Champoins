@@ -398,9 +398,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=7f19797a', location.href).href;
+    const url = new URL('bundle.json?v=4c35f468', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=7f19797a');
+      const w = new Worker('pyworker.js?v=4c35f468');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -791,7 +791,7 @@ function renderField(sel) {
 function buildReq() {
   return { me: S.me, field: S.field,
     opp: S.opp.map(o => ({ name: o.name, moves_seen: o.moves, item: o.item, mega: o.mega === 'auto' ? null : o.mega === 'true',
-      status: o.status, boosts: o.boosts, ability_on: o.ability_on })) };
+      status: o.status, boosts: o.boosts, ability_on: o.ability_on, since: o.since || [] })) };
 }
 async function runConfirm() {
   if (R.busy) return;
@@ -1218,7 +1218,7 @@ function renderExport() {
 async function newBattle() {
   const unsaved = (S.battle.history || []).length && !S.battle.exported ? 'この試合は、まだ「試合を記録に残す」をしていません（残す場合は、いったん「やめる」を押して、先に残してください）。\n\n' : '';
   if (!(await askYesNo(unsaved + '新しい試合を始めます。自分のHP・状態・ランクを元に戻し、相手の6匹（名前・見えた技・持ち物）も全部消して、ターン1から始めます。自分のパーティは残ります。よろしいですか？'))) return;
-  S.me.forEach(m => { delete m.hp; m.mega_done = false; m.locked = ''; m.fresh = false; m.status = ''; m.boosts = {}; });
+  S.me.forEach(m => { delete m.hp; m.mega_done = false; m.locked = ''; m.fresh = false; m.status = ''; m.boosts = {}; m.since = []; });
   S.opp = Array.from({ length: 6 }, blankOpp);
   R.rec = null; R.recStale = false; R.exp = null; renderExport();
   S.battle = Object.assign(blankBattle(), { limit: S.battle.limit });
@@ -1269,6 +1269,20 @@ function moveJa(r, s) {
 const isPivot = (r, s) => PIVOT().has(moveJa(r, s));
 const switching = (r, s) => kindOf(r, s) === 'switch' || isPivot(r, s);
 const inIdx = (r, s) => switching(r, s) && r[s].in !== '' && r[s].in !== 'stay' ? +r[s].in : null;
+/* ---- へんげんじざい・リベロ: 場に出てから使った技を覚える（mon.since）。交代・ひんしで消える。タイプの計算はサーバー側 */
+const PROTEAN = ['Protean', 'Libero', 'へんげんじざい', 'リベロ'];
+function protean(s, i) {
+  const m = monOf(s, i);
+  if (s === 'me') { const a = m.mega_done ? [m.mega_ability_ja] : [m.ability, m.ability_ja]; return a.some(x => PROTEAN.includes(x)); }
+  const sp = ((R.meta && R.meta.species) || []).find(x => x.ja === m.name), a = (m.ability || '').trim();
+  return !!(sp && sp.protean) && (!a || PROTEAN.includes(a));
+}
+function sinceRow(s, i, redraw) {
+  const m = monOf(s, i);
+  if (!protean(s, i) || !(m.since || []).length) return '';
+  return h('div', { class: 'note wrn', id: s === 'me' ? 'bMeSince' : 'bOppSince' }, 'へんげんじざい・リベロ: 出てから使った技（' + m.since.join('、') + '）をもとに、今のタイプを計算します。 ',
+    h('button', { class: 'mini', type: 'button', onclick: () => { m.since = []; redraw(); bChanged(); } }, '元のタイプに戻す'));
+}
 function turnFlow(r) {
   const A = { me: r.meIdx, opp: r.oppIdx }, cur = Object.assign({}, A), hit = { me: null, opp: null };
   SIDES.forEach(s => { if (kindOf(r, s) === 'switch' && inIdx(r, s) !== null) cur[s] = inIdx(r, s); });
@@ -1531,6 +1545,18 @@ function confirmResult() {
     if (recoil[s].length && hitsOf(r, s) === null) { renderResult(); toast((s === 'me' ? '自分' : '相手') + 'の技の「当たった回数」を選んでください。'); return; }
   }
   const hitsRec = s => MULTI().has(moveJa(r, s)) ? hitsOf(r, s) : null;
+  // へんげんじざい・リベロ: 技を使う側は開始時の状態、受ける側は当たった瞬間の状態（先に動いていれば、その技も入る）
+  const movers = SIDES.filter(s => moveJa(r, s));
+  const megaNow = { me: !!r.megaMe, opp: !!r.megaOpp }, unsure = {};        // メガシンカしたターンは、数え直す
+  const atk = { me: megaNow.me ? [] : (m.since || []).slice(), opp: megaNow.opp ? [] : (o.since || []).slice() };
+  const defSince = s => {
+    const t = V[s].t === null ? V[s].A : V[s].t, list = megaNow[s] && t === V[s].A ? [] : (monOf(s, t).since || []).slice(), mine = moveJa(r, s);
+    if (t !== V[s].A || !mine || movers.length < 2) return list;
+    if (r.order === s) return list.concat([mine]);
+    if (!r.order && !list.length && protean(s, t)) unsure[s] = true;      // 受ける前に変わったか分からない
+    return list;
+  };
+  const sinceT = { me: defSince('me'), opp: defSince('opp') };
   const rec = ({ turn: r.turn, my_idx: r.meIdx, opp_name: o.name, my_move: myMove, opp_move: oppJa,
     order: (myMove && oppJa) ? r.order : '', my_kind: r.myKind, opp_kind: r.oppKind,
     me_start_hp: r.before.me_hp, opp_start_pct: r.before.opp_pct,
@@ -1538,7 +1564,8 @@ function confirmResult() {
     me_target: tm.idx, opp_target: to.mon.name, me_hp: tm.hp, opp_pct: to.hp, me_in: inMe, opp_in: inOpp === null ? '' : S.opp[inOpp].name,
     me_target_status: tm.status, me_target_boosts: tm.boosts, me_target_mega: tm.mega, opp_target_status: to.status, opp_target_boosts: to.boosts, opp_target_mega: to.mega,
     my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: hitsRec('me'), opp_hits: hitsRec('opp'), my_recoil: recoil.me, opp_recoil: recoil.opp,
-    skip_dmg_to_me: r.skipMe || tm.unknown || !!V.me.why, skip_dmg_to_opp: r.skipOpp || to.unknown || !!V.opp.why, opp_approx: V.opp.derived,
+    skip_dmg_to_me: r.skipMe || tm.unknown || !!V.me.why || !!unsure.me, skip_dmg_to_opp: r.skipOpp || to.unknown || !!V.opp.why || !!unsure.opp, opp_approx: V.opp.derived,
+    me_since: atk.me, opp_since: atk.opp, me_target_since: sinceT.me, opp_target_since: sinceT.opp,
     me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: r.before.field,
     me_mega: r.before.me_mega || r.megaMe, opp_mega: r.before.opp_mega || r.megaOpp,
     reco: (R.turn && R.turn.res && R.turn.res.recommend && !R.turnStale) ? { label: R.turn.res.recommend.label, value: R.turn.res.recommend.value } : null });
@@ -1561,8 +1588,13 @@ function confirmResult() {
   const setHp = (s, i, v) => { if (s === 'me') S.me[i].hp = v; else S.opp[i].hp_pct = v; };
   bt.turn += 1; S.me.forEach(x => { x.fresh = false; }); S.opp.forEach(x => { x.fresh = false; });
   const gone = [], out = [];
+  const used = { me: moveJa(r, 'me'), opp: moveJa(r, 'opp') };
   SIDES.forEach(s => {
     const v = V[s], A = monOf(s, v.A), Y = monOf(s, v.Y);
+    if (s === 'me' ? r.megaMe : r.megaOpp) A.since = [];
+    if (used[s] && !(A.since || []).includes(used[s])) A.since = (A.since || []).concat([used[s]]).slice(0, 6);
+    if (v.Y !== v.A) { A.since = []; Y.since = []; }
+    if (v.end <= 0) { Y.since = []; if (next[s] !== null) monOf(s, next[s]).since = []; }
     if (v.Y === v.A) setHp(s, v.A, v.end);
     else {
       // 引っ込むポケモン: 技を受けた分と、自分の技の反撃などを引く
@@ -1676,18 +1708,18 @@ function setMyActive(i) {
   if (hpNow(S.me[i]) <= 0) { toast('倒れているポケモンは場に出せません。'); return false; }
   bt.brought = bt.brought || [];
   if (!bt.brought.includes(i)) { if (bt.brought.length >= 3) { toast('選出した3匹の中から選んでください（「選出」のチェックを直せます）。'); return false; } bt.brought.push(i); }
-  S.me[bt.active] && (S.me[bt.active].fresh = false);
-  bt.active = i; S.me[i].fresh = true; S.me[i].boosts = {};   // 交代で出たら、ランクは元に戻る（引き継ぎ技は手で直す）
+  S.me[bt.active] && (S.me[bt.active].fresh = false, S.me[bt.active].since = []);
+  bt.active = i; S.me[i].since = []; S.me[i].fresh = true; S.me[i].boosts = {};   // 交代で出たら、ランクは元に戻る（引き継ぎ技は手で直す）
   return true;
 }
 function setOppActive(i) {
   const bt = S.battle;
-  if (i < 0) { if (bt.oppActive < 0) return false; const p = S.opp[bt.oppActive]; if (p) p.fresh = false; bt.oppActive = -1; return true; }
+  if (i < 0) { if (bt.oppActive < 0) return false; const p = S.opp[bt.oppActive]; if (p) { p.fresh = false; p.since = []; } bt.oppActive = -1; return true; }
   const o = S.opp[i];
   if (!o || !o.name.trim() || bt.oppActive === i) return false;
   if (!o.seen && S.opp.filter(x => x.seen).length >= 3) { toast('相手の選出は3匹までです。違うときは、先に「ほかに出た相手」の「出ていない」を押してください。'); return false; }
-  const prev = S.opp[bt.oppActive]; if (prev) prev.fresh = false;
-  o.seen = true; bt.oppActive = i; o.fresh = true; o.boosts = {};
+  const prev = S.opp[bt.oppActive]; if (prev) { prev.fresh = false; prev.since = []; }
+  o.seen = true; bt.oppActive = i; o.since = []; o.fresh = true; o.boosts = {};
   return true;
 }
 
@@ -1718,7 +1750,7 @@ function renderBMe() {
   box.append(h('div', { class: 'brow' },
     f2('場のポケモン', actSel),
     f2('HP（実数）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, meHpInput(m, bar, 'bMeHp'), h('span', { class: 'mute' }, '/ ' + mx))),
-    f2('状態', statusSel(m, bChanged))), bar, boostEditor(m, bChanged));
+    f2('状態', statusSel(m, bChanged))), bar, boostEditor(m, bChanged), sinceRow('me', bt.active, renderBMe));
   // 詳細（条件があるものだけ）
   const fr = m.fresh === undefined ? bt.turn === 1 : !!m.fresh, parts = [];
   if (m.mega_done) parts.push('メガ済'); if (m.locked) parts.push('こだわり中'); if (fr) parts.push('出たばかり');
@@ -1795,7 +1827,7 @@ function renderBOpp() {
   } else {
     const bar = barEl(o.hp_pct / 100);
     box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel), f2('HP（%）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, oppHpInput(o, bar, 'bOppHp'), h('span', { class: 'mute' }, '%'))),
-      f2('状態', statusSel(o, bChanged))), bar, boostEditor(o, bChanged), movesEditor(o));
+      f2('状態', statusSel(o, bChanged))), bar, boostEditor(o, bChanged), sinceRow('opp', bt.oppActive, renderBOpp), movesEditor(o));
     const L = key => () => (R.meta ? R.meta[key] : []);
     const itEl = h('input', { type: 'text', placeholder: '分かれば', value: o.item || '', autocomplete: 'off', oninput: e => { o.item = e.target.value; bChanged(); } });
     const abEl = h('input', { type: 'text', placeholder: '分かれば', value: o.ability || '', autocomplete: 'off', oninput: e => { o.ability = e.target.value; bChanged(); } });
@@ -1822,10 +1854,10 @@ function buildTurnReq() {
   const mons = [];
   S.opp.forEach((o, i) => {
     if (o.seen && o.name.trim()) mons.push({ name: o.name, hp_pct: o.hp_pct, status: o.status || '', boosts: o.boosts || {}, moves_seen: o.moves.filter(x => x.trim()), item: o.item, ability: o.ability || '',
-      mega: !!o.mega_done, fresh: o.fresh, item_gone: !!o.item_gone, active: i === bt.oppActive });
+      mega: !!o.mega_done, fresh: o.fresh, item_gone: !!o.item_gone, active: i === bt.oppActive, since: o.since || [] });
   });
   return { turn: bt.turn, me: S.me, active: bt.active, brought: bt.brought || [], time_limit: bt.limit, history: bt.history || [],
-    me_state: S.me.map(m => ({ hp: m.hp === undefined || m.hp === '' ? null : m.hp, status: m.status || '', boosts: m.boosts || {}, mega_done: !!m.mega_done, fresh: m.fresh, locked: m.locked || '' })),
+    me_state: S.me.map(m => ({ hp: m.hp === undefined || m.hp === '' ? null : m.hp, status: m.status || '', boosts: m.boosts || {}, mega_done: !!m.mega_done, fresh: m.fresh, locked: m.locked || '', since: m.since || [] })),
     opp: { preview: S.opp.map(o => o.name), mons }, field: S.field };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
