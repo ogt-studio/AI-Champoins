@@ -131,6 +131,7 @@ details.dd[open]>summary{border-color:var(--accent)}
 .bh{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
 .bh h2{margin:0}
 .brow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.faint{border:2px solid var(--warn);background:var(--sel);border-radius:10px;padding:8px 12px;margin:6px 0;display:grid;gap:6px;justify-items:start}
 .bench{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 .bhd{font-size:12px;color:var(--mute);margin-bottom:2px}
 .brw{display:flex;align-items:center;gap:8px;padding:3px 0;flex-wrap:wrap}
@@ -390,9 +391,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=9c7acf73', location.href).href;
+    const url = new URL('bundle.json?v=f142c2ec', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=9c7acf73');
+      const w = new Worker('pyworker.js?v=f142c2ec');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -1401,13 +1402,50 @@ function residSum(r, f, s, i) {       // 差し引く量の合計（自分は実
     return sum + Math.sign(x.frac) * one * (x.k === 'tox' ? toxN : x.times);
   }, 0);
 }
+/* ---- 反動技。使った側のHPから、目安を引く（与えたダメージは、入れた残りHPから分かる。相手の最大HPは推定） */
+const recoilMove = (r, s) => ((R.meta && R.meta.recoil) || {})[moveJa(r, s)] || null;
+function maxGuess(s, i) {             // 最大HP（自分は実際の値、相手は目安）
+  if (s === 'me') return hpMax(S.me[i]);
+  const sp = ((R.meta && R.meta.species) || []).find(x => x.ja === S.opp[i].name);
+  const c = R.turn && R.turn.confirm && R.turn.confirm.opp;
+  return c && sp && c.species_ja.includes(sp.ja) ? c.max_hp : (sp && sp.hp) || 160;
+}
+function recoilExempt(r, f, s) {      // いしあたま・マジックガードは反動を受けない
+  const k = recoilMove(r, s), A = f.A[s], m = monOf(s, A);
+  const mega = s === 'me' ? (m.mega_done || r.megaMe) : (m.mega_done || r.megaOpp);
+  const ab = s === 'me' ? ((mega && m.mega_ability_ja) || m.ability_ja || '') : (m.ability || '').trim();
+  return !!k && (ab === 'マジックガード' || (!k.self && ab === 'いしあたま'));
+}
+/* t の側の、技を受けたポケモンが減った量（入れた値から）。まだ分からなければ null。plain = t 自身の反動は考えない */
+function dealtTo(r, f, t, plain) {
+  const x = r[t], i = f.hit[t]; if (i === null) return null;
+  const before = i === f.A[t] ? (t === 'me' ? r.before.me_hp : r.before.opp_pct) : (x.entry === null ? monHp(t, i) : x.entry);
+  let after = null;
+  if (x.hit !== null && x.hitFor === i) after = x.hit;
+  else if (x.end !== null && x.endFor === i && i === f.end[t]) {
+    after = x.end - residSum(r, f, t, i);
+    if (!plain && i === f.A[t]) after += recoilOf(r, f, t, true);
+  }
+  return after === null ? null : Math.max(0, before - Math.max(0, after));
+}
+function recoilAmount(r, f, s, plain) {      // s の反動技で、使ったポケモンが減る量（自分は実数、相手は%）
+  const k = recoilMove(r, s); if (!k || recoilExempt(r, f, s)) return 0;
+  const A = f.A[s], max = maxGuess(s, A), asUnit = hp => s === 'me' ? hp : Math.max(1, Math.round(hp / max * 100));
+  if (k.self) return asUnit(Math.max(1, Math.floor(max * k.self)));
+  const t = OTHER[s], dealt = dealtTo(r, f, t, plain);
+  if (!(dealt > 0)) return 0;
+  const hpDealt = t === 'me' ? dealt : dealt / 100 * maxGuess(t, f.hit[t]);
+  return asUnit(Math.max(1, Math.floor(hpDealt * k.ratio)));
+}
+const recoilOf = (r, f, s, plain) => r[s].src.recoil === false ? 0 : recoilAmount(r, f, s, plain);
 function sideValues(r, f, s) {       // 当たった相手と、その前・直後・ターン終了時のHP
   const x = r[s], A = f.A[s], t = f.hit[s], Y = f.end[s];
   if (x.hitFor !== t) { x.hit = null; x.hitFor = t; }            // 当たる相手が変わったら、入れた数字は持ち越さない
   if (x.endFor !== Y) { x.end = null; x.endFor = Y; }
   const beforeOf = i => i === A ? (s === 'me' ? r.before.me_hp : r.before.opp_pct) : (x.entry === null ? monHp(s, i) : x.entry);
   const clamp = (v, i) => Math.max(0, Math.min(monMax(s, i), Math.round(v)));
-  const before = t === null ? null : beforeOf(t), sumY = residSum(r, f, s, Y), sumT = t === null ? 0 : residSum(r, f, s, t);
+  const before = t === null ? null : beforeOf(t), back = recoilOf(r, f, s);      // 反動は、技を使ったポケモン（A）が受ける
+  const sumY = residSum(r, f, s, Y) - (Y === A ? back : 0), sumT = t === null ? 0 : residSum(r, f, s, t) - (t === A ? back : 0);
   let hit = null, why = '', derived = false;
   if (t !== null) {
     if (x.hit !== null) hit = x.hit;
@@ -1422,9 +1460,34 @@ function sideValues(r, f, s) {       // 当たった相手と、その前・直�
   const endDef = t === Y ? (hit <= 0 ? 0 : clamp(hit + sumT, Y)) : clamp(beforeOf(Y) + sumY, Y);     // 技で倒れたら、回復は起きない
   return { A: A, t: t, Y: Y, before: before, hit: hit, end: x.end === null ? endDef : x.end, why: why, derived: derived };
 }
+/* 出せる自分のポケモンの範囲: 選出が3匹そろっていれば、その3匹。そろっていなければ6匹すべて（出したら選出に足す） */
+function myPool(extra) {
+  const set = new Set((S.battle.brought || []).concat(extra || []));
+  return set.size >= 3 ? [...set] : S.me.map((_, i) => i);
+}
+function benchAlive() {                        // いま場にいる自分のポケモンと、代われるもの
+  const a = S.battle.active;
+  return myPool([a]).filter(i => i !== a && hpNow(S.me[i]) > 0);
+}
+function sendOut(i) {                          // 倒れた後に出したポケモンを、場に反映する
+  if (R.turn && R.turn.job) api('/api/turn_stop', { job: R.turn.job }).catch(() => {});
+  if (!setMyActive(i)) return;
+  R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
+  renderBattle(); touch();
+  toast(S.me[i].species_ja + 'を出しました。HPや相手のランク（いかく等）を確かめて「推奨を出す」。');
+}
+function showReplace() { runTurn(); $('#bResWrap').scrollIntoView({ block: 'start' }); }
+function faintPanel() {
+  const bt = S.battle, cand = benchAlive(), full = (bt.brought || []).length >= 3;
+  return h('div', { class: 'faint', id: 'bFaint' }, h('b', {}, S.me[bt.active].species_ja + 'は倒れています。'),
+    cand.length ? [h('div', {}, '次に出したポケモンを押してください。'),
+      h('div', { class: 'rbtn' }, cand.map(i => h('button', { class: 'btn', type: 'button', onclick: () => sendOut(i) }, S.me[i].species_ja))),
+      full ? h('button', { class: 'btn pri', type: 'button', id: 'bFaintRec', onclick: showReplace }, 'どれを出すかのおすすめを見る')
+        : h('div', { class: 'note wrn' }, '下の「選出」で3匹にチェックを入れると、おすすめも出せます。')] : h('div', {}, '控えが残っていません。'));
+}
 function faintCandidates(s, fainted) {       // 倒れたあとに出せるポケモン
   const bt = S.battle;
-  if (s === 'me') return (bt.brought && bt.brought.length ? bt.brought : S.me.map((_, i) => i)).filter(i => i !== fainted && hpNow(S.me[i]) > 0);
+  if (s === 'me') return myPool([R.res ? R.res.meIdx : bt.active, fainted]).filter(i => i !== fainted && hpNow(S.me[i]) > 0);
   const nSeen = S.opp.filter(x => x.seen).length + (S.opp[fainted].seen ? 0 : 1);
   return S.opp.map((_, i) => i).filter(i => i !== fainted && S.opp[i].name.trim() && S.opp[i].hp_pct > 0 && (S.opp[i].seen || nSeen < 3));
 }
@@ -1441,7 +1504,7 @@ function renderResult() {
   const drawn = shape(moveJa(r, 'opp'));
   const myOpts = [['', '（選んでください）']].concat(m.moves.map((mv, k) => [mv, m.moves_ja[k]]), [['__sw', '交代した（技を使わず）'], ['__none', '動けなかった・技を使わなかった']]);
   const mySel = selectOf(myOpts, r.myKind === 'switch' ? '__sw' : r.myKind === 'none' ? '__none' : r.myMove, v => {
-    r.myKind = v === '__sw' ? 'switch' : v === '__none' ? 'none' : 'move'; r.myMove = r.myKind === 'move' ? v : ''; r.myHits = ''; delete r.me.src.helmet; delete r.me.src.roughskin; redraw('rMyMove'); }, { id: 'rMyMove' });
+    r.myKind = v === '__sw' ? 'switch' : v === '__none' ? 'none' : 'move'; r.myMove = r.myKind === 'move' ? v : ''; r.myHits = ''; delete r.me.src.recoil; delete r.me.src.helmet; delete r.me.src.roughskin; redraw('rMyMove'); }, { id: 'rMyMove' });
   const oEl = h('input', { type: 'text', id: 'rOppMove', placeholder: '技名を入れて Enter', value: r.oppMove, autocomplete: 'off', disabled: r.oppKind !== 'move',
     oninput: e => { r.oppMove = e.target.value; r.oppHits = ''; },
     onchange: () => { if (shape(resolveMove(r.oppMove) || '') !== drawn) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
@@ -1477,24 +1540,25 @@ function renderResult() {
   const inRow = s => {
     if (!switching(r, s)) return '';
     const bt = S.battle, A = f.A[s];
-    const cand = s === 'me' ? (bt.brought && bt.brought.length ? bt.brought : S.me.map((_, i) => i)).filter(i => i !== A && hpNow(S.me[i]) > 0)
+    const cand = s === 'me' ? myPool([A]).filter(i => i !== A && hpNow(S.me[i]) > 0)
       : S.opp.map((_, i) => i).filter(i => i !== A && S.opp[i].name.trim() && S.opp[i].hp_pct > 0 && (S.opp[i].seen || S.opp.filter(x => x.seen).length < 3));
     const opts = [['', '（選んでください）']].concat(cand.map(i => [String(i), monName(s, i) + (s === 'opp' && !S.opp[i].seen ? '（初めて出た）' : '')]));
     if (isPivot(r, s)) opts.push(['stay', '交代しなかった（外れた・まもられた等）']);
     const id = s === 'me' ? 'rMeIn' : 'rOppIn';
     return h('div', { class: 'rrow' },
-      f2('出てきたポケモン', selectOf(opts, r[s].in, v => { r[s].in = v; r[s].entry = null; r[s].src = {}; r[s].toxN = null; redraw(id); }, { id: id })),
+      f2('出てきたポケモン', selectOf(opts, r[s].in, v => { r[s].in = v; r[s].next = ''; r[s].entry = null; r[s].src = {}; r[s].toxN = null; redraw(id); }, { id: id })),
       h('span', { class: 'note' }, isPivot(r, s) ? '交代技: 当てたあとに引っ込みます。引っ込んだポケモンは、たべのこし等で回復しません。' : '交代は技より先です。相手の技は、出てきたポケモンに当たります。'));
   };
   // ---- HP: ターン終了時の値を入れる → 決まった量の増減を差し引く → 技を受けた直後の値（推定に使う）
+  const upds = [], shownDown = {};
   const hpRows = s => {
     const v = sideValues(r, f, s), x = r[s], unit = s === 'me' ? '' : '%', id = s === 'me' ? 'rMe' : 'rOpp';
     const num = (i, val, fn, iid, label) => h('input', { type: 'number', class: 'hp', id: iid, min: 0, max: monMax(s, i), value: val, inputmode: 'numeric', 'aria-label': label, onfocus: selectAll, onkeydown: enter,
-      oninput: e => { fn(e.target.value === '' ? null : Math.max(0, Math.min(monMax(s, i), Math.round(+e.target.value)))); upd(); },
-      onchange: () => { if ((sideValues(r, f, s).end <= 0) !== (v.end <= 0)) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
+      oninput: e => { fn(e.target.value === '' ? null : Math.max(0, Math.min(monMax(s, i), Math.round(+e.target.value)))); upds.forEach(u => u()); },
+      onchange: () => { if (SIDES.some(q => (sideValues(r, f, q).end <= 0) !== shownDown[q])) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
     const wrap = (inp, i) => h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, inp, h('span', { class: 'mute' }, s === 'me' ? '/ ' + monMax(s, i) : '%'));
     const dmg = h('span', { class: 'dmg' }), warn = h('div', { class: 'note wrn' }), out = [];
-    let hitEl = null, endEl = null;
+    let hitEl = null, endEl = null, recBtn = null, recNote = null;
     if (v.Y !== v.A && v.t === v.Y) out.push(h('div', { class: 'rrow' },
       f2(monName(s, v.Y) + 'が出てきたときのHP（技を受ける前）', wrap(num(v.Y, x.entry === null ? monHp(s, v.Y) : x.entry, n => { x.entry = n; }, id + 'Entry', '出てきたときのHP'), v.Y)),
       h('span', { class: 'note' }, 'ステルスロックなどで減ったあとの値')));
@@ -1508,6 +1572,11 @@ function renderResult() {
       shown.map(z => tg(z.ja + ' ' + amount(z), z.on, () => { r[s].src[z.k] = !z.on; redraw(); })),
       z_tox(s, who, shown),
       selectOf([['', '＋ 足す']].concat(rest.map(z => [z.k, z.ja + ' ' + amount(z)])), '', k => { if (k) { r[s].src[k] = true; redraw(); } }, { 'aria-label': (s === 'me' ? '自分' : '相手') + 'の技以外の増減を足す' })));
+    if (recoilMove(r, s) && !recoilExempt(r, f, s)) {
+      recBtn = tg('反動', x.src.recoil !== false, () => { x.src.recoil = x.src.recoil === false; redraw(); });
+      recNote = h('span', { class: 'note' });
+      out.push(h('div', { class: 'rrow', id: id + 'SelfRecoil' }, h('span', { class: 'rklab' }, moveJa(r, s) + 'の反動'), recBtn, recNote));
+    }
     if (v.t !== null) {
       hitEl = num(v.t, v.hit, n => { x.hit = n; }, id + 'Hit', '技を受けた直後のHP');
       out.push(h('div', { class: 'rrow' }, f2('技を受けた直後のHP（' + monName(s, v.t) + '）' + (v.t === v.Y ? '・自動' : ''), wrap(hitEl, v.t)), h('span', { class: 'mute' }, '受ける前 ' + v.before + unit), dmg), warn);
@@ -1521,19 +1590,27 @@ function renderResult() {
     if (down) {
       const cand = faintCandidates(s, v.Y);
       out.push(h('div', { class: 'rrow' },
-        f2('次に出したポケモン', selectOf([['', cand.length ? '（あとで選ぶ）' : '（残りがいません）']].concat(cand.map(i => [String(i), monName(s, i) + (s === 'opp' && !S.opp[i].seen ? '（初めて出た）' : '')])),
+        f2('次に出したポケモン', selectOf([['', !cand.length ? '（残りがいません）' : s === 'me' ? '（まだ選んでいない）' : '（あとで選ぶ）']].concat(cand.map(i => [String(i), monName(s, i) + (s === 'opp' && !S.opp[i].seen ? '（初めて出た）' : '')])),
           x.next, val => { x.next = val; redraw(id + 'Next'); }, { id: id + 'Next' })),
-        h('span', { class: 'note' }, '先に倒れて技が出せなかった場合は、「使った技」を「動けなかった」にしてください。')));
+        h('span', { class: 'note' }, (s === 'me' && cand.length ? 'どれを出すか迷うときは、選ばずに「確定して次のターンへ」を押すと、おすすめが出ます。' : '') + '先に倒れて技が出せなかった場合は、「使った技」を「動けなかった」にしてください。')));
     }
+    shownDown[s] = down;
     const upd = () => {
       const w = sideValues(r, f, s);
-      if ((w.end <= 0) !== down && document.activeElement !== endEl && document.activeElement !== hitEl) redraw();
+      // ほかの欄に入力している間は作り直さない（入力が途切れるため。確定したときに onchange で作り直す）
+      if ((w.end <= 0) !== down && !(document.activeElement && document.activeElement.classList.contains('hp'))) redraw();
+      if (recBtn) {
+        const n = recoilAmount(r, f, s);
+        recBtn.textContent = n > 0 ? '反動 −' + n + unit + '（目安）' : '反動';
+        recNote.textContent = n <= 0 ? (s === 'me' ? '相手' : '自分') + 'の残りHPを入れると、反動の目安を引きます。'
+          : x.src.recoil === false ? '引いていません。' : 'ターン終了時のHPから引いています。ゲームの数字と違うときは、そちらを直してください。';
+      }
       if (w.t !== null) { const d = w.before - w.hit; dmg.textContent = d > 0 ? '＝ 技のダメージ ' + d + unit : d < 0 ? '＝ 回復 ' + (-d) + unit : '＝ ダメージなし'; }
       warn.textContent = w.why ? '⚠ ' + w.why + '、このダメージは推定に使いません。直後の値が分かれば、直接入れてください。' : '';
       if (x.end === null && document.activeElement !== endEl) endEl.value = w.end;
       if (hitEl && x.hit === null && document.activeElement !== hitEl) hitEl.value = w.hit;
     };
-    upd();
+    upds.push(upd); upd();
     return out;
   };
   const z_tox = (s, who, shown) => shown.some(z => z.k === 'tox' && z.on)
@@ -1586,6 +1663,7 @@ function confirmResult() {
   const tm = tgt('me'), to = tgt('opp'), inMe = inIdx(r, 'me');
   const next = {};
   SIDES.forEach(s => { next[s] = V[s].end <= 0 && r[s].next !== '' ? +r[s].next : null; });
+  if (next.me !== null && !faintCandidates('me', V.me.Y).includes(next.me)) next.me = null;
   if (next.opp !== null && !S.opp[next.opp].seen && S.opp.filter((x, i) => x.seen || i === inOpp).length >= 3) { toast('相手の選出は3匹までです。'); return; }
   // 接触の反撃。回数が分からないと量が決まらない
   const recoil = {};
@@ -1649,6 +1727,7 @@ function confirmResult() {
   SIDES.forEach(s => { if (used[s]) monOf(s, V[s].A).last = used[s]; });
   SIDES.forEach(s => {
     const v = V[s], A = monOf(s, v.A), Y = monOf(s, v.Y);
+    if (s === 'me') { bt.brought = bt.brought || []; [v.A, v.Y, next.me].forEach(i => { if (i !== null && !bt.brought.includes(i) && bt.brought.length < 3) bt.brought.push(i); }); }
     if (s === 'me' ? r.megaMe : r.megaOpp) A.since = [];
     if (used[s] && !(A.since || []).includes(used[s])) A.since = (A.since || []).concat([used[s]]).slice(0, 6);
     if (v.Y !== v.A) { A.since = []; Y.since = []; }
@@ -1660,16 +1739,16 @@ function confirmResult() {
       if (v.t === v.A || own) setHp(s, v.A, Math.max(0, Math.min(monMax(s, v.A), Math.round(left + own))));
       A.boosts = {}; if (s === 'me') A.locked = '';
       setHp(s, v.Y, v.end); Y.boosts = {}; Y.fresh = true;
-      if (s === 'me') { bt.active = v.Y; bt.brought = bt.brought || []; if (!bt.brought.includes(v.Y)) bt.brought.push(v.Y); }
+      if (s === 'me') bt.active = v.Y;
       else { Y.seen = true; bt.oppActive = v.Y; }
       out.push((s === 'me' ? '自分' : '相手') + 'は' + monName(s, v.Y) + 'に交代した');
     }
     if (v.end <= 0) {
       const n = next[s], who = (s === 'me' ? '自分の' : '相手の') + monName(s, v.Y) + 'が倒れ';
-      if (n === null) gone.push(who + 'ました。次に出たポケモンを「場のポケモン」で選んでください');
+      if (n === null) gone.push(who + (s === 'me' ? 'ました。次に出すポケモンを選んでください' : 'ました。次に出たポケモンを「場のポケモン」で選んでください'));
       else {
         const N = monOf(s, n); N.fresh = true; N.boosts = {};
-        if (s === 'me') { bt.active = n; bt.brought = bt.brought || []; if (!bt.brought.includes(n)) bt.brought.push(n); }
+        if (s === 'me') bt.active = n;
         else { N.seen = true; bt.oppActive = n; }
         out.push(who + 'たので、' + monName(s, n) + 'を出した');
       }
@@ -1680,8 +1759,13 @@ function confirmResult() {
   if (used.me && V.me.Y === V.me.A && V.me.end > 0 && CHOICE.includes(m.item)) m.locked = r.myMove;      // こだわりの持ち物は、使った技だけになる
   R.res = null; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
   if (learned.length) renderOpp();
-  renderBattle(); touch(); runInfer();
+  renderBattle(); touch();
+  // 自分が倒れて次が未定なら、出すポケモンのおすすめをすぐ計算する（相手も倒れているときは、相手が出たポケモンを選んでから）
+  const needOut = !!S.me[bt.active] && hpNow(S.me[bt.active]) <= 0 && benchAlive().length > 0;
+  const autoRec = needOut && bt.brought.length >= 3 && !(bt.oppActive >= 0 && S.opp[bt.oppActive].hp_pct <= 0);
+  if (autoRec) showReplace(); else runInfer();
   toast((learned.length ? learned.join('。') + '。' : '') + (effects.length ? effects.join('。') + '。' : '') + (gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。' + (out.length ? out.join('。') + '（反映済み）。' : '') + '状態・ランクを直してから「推奨を出す」。'));
+  if (autoRec) return;
   if (gone.length) focusId(V.me.end <= 0 && next.me === null ? 'bMeAct' : 'bOppAct');
   else if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
 }
@@ -1768,7 +1852,13 @@ function setMyActive(i) {
   const bt = S.battle; if (bt.active === i) return false;
   if (hpNow(S.me[i]) <= 0) { toast('倒れているポケモンは場に出せません。'); return false; }
   bt.brought = bt.brought || [];
+  const prev = bt.active, down = !!S.me[prev] && hpNow(S.me[prev]) <= 0;
+  if (down && !bt.brought.includes(prev) && bt.brought.length < 3) bt.brought.push(prev);      // 倒れた = 場に出ていた = 選出の1匹
   if (!bt.brought.includes(i)) { if (bt.brought.length >= 3) { toast('選出した3匹の中から選んでください（「選出」のチェックを直せます）。'); return false; } bt.brought.push(i); }
+  if (down) {                   // 直前の記録の「次に出したポケモン」が空なら、埋める（戦闘ログ用）
+    const last = (bt.history || []).slice(-1)[0];
+    if (last && last.turn === bt.turn - 1 && last.me_next === null && (last.me_in ?? last.my_idx) === prev) last.me_next = i;
+  }
   S.me[bt.active] && (S.me[bt.active].fresh = false, S.me[bt.active].since = [], S.me[bt.active].vol = {}, S.me[bt.active].last = '', S.me[bt.active].locked = '');
   bt.active = i; S.me[i].since = []; S.me[i].fresh = true; S.me[i].boosts = {};   // 交代で出たら、ランクは元に戻る（引き継ぎ技は手で直す）
   return true;
@@ -1789,7 +1879,11 @@ function meHpInput(m, bar, id) {
   const mx = hpMax(m);
   return h('input', { type: 'number', class: 'hp', id: id, min: 0, max: mx, value: hpNow(m), inputmode: 'numeric', 'aria-label': m.species_ja + 'のHP（実数）', onfocus: selectAll, onkeydown: onEnter,
     oninput: e => { const v = e.target.value; m.hp = v === '' ? undefined : Math.max(0, Math.min(mx, Math.round(+v))); setBar(bar, hpNow(m) / mx); bChanged(); },
-    onchange: e => { e.target.value = hpNow(m); } });
+    onchange: e => { e.target.value = hpNow(m); syncFaint(); } });
+}
+function syncFaint() {          // 場のポケモンが倒れた／戻ったら、左の欄を作り直す
+  const a = S.me[S.battle.active];
+  if (a && !!$('#bFaint') !== (hpNow(a) <= 0)) renderBMe();
 }
 function renderBMe() {
   const bt = S.battle, box = $('#bMe'); box.replaceChildren();
@@ -1804,8 +1898,9 @@ function renderBMe() {
   if (bt.brought.length && !bt.brought.includes(bt.active)) bt.active = bt.brought[0];
   const ok = bt.brought.length === 3;
   hd.append(h('span', { class: 'note' + (ok ? '' : ' wrn') }, ok ? '選出: ' + bt.brought.map(i => S.me[i].species_ja).join('・') : '選出が未指定です。下の「選出」で3匹を選んでください。'));
-  const m = S.me[bt.active], mx = hpMax(m), pool = bt.brought.length ? bt.brought : S.me.map((_, i) => i);
+  const m = S.me[bt.active], mx = hpMax(m), pool = myPool([bt.active]);
   const bar = barEl(hpNow(m) / mx);
+  if (hpNow(m) <= 0) box.append(faintPanel());
   const actSel = h('select', { id: 'bMeAct', 'aria-label': '場の自分のポケモン', onchange: e => { const ch = setMyActive(+e.target.value); renderBMe(); if (ch) bChanged(); focusId('bMeAct'); } },
     pool.map(i => h('option', { value: i, selected: i === bt.active }, S.me[i].species_ja + (hpNow(S.me[i]) <= 0 ? '（瀕死）' : ''))));
   box.append(h('div', { class: 'brow' },
@@ -1925,6 +2020,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function runTurn() {
   const err = $('#bErr'); err.replaceChildren();
   if (R.flushMove) R.flushMove();
+  syncFaint();
   const tok = R.turnTok = (R.turnTok || 0) + 1;
   if (R.turn && R.turn.job) api('/api/turn_stop', { job: R.turn.job }).catch(() => {});
   $('#bState').textContent = '確定情報を計算中…';
@@ -1958,7 +2054,7 @@ function winCell(v, se) { return h('span', { style: 'white-space:nowrap' }, h('s
 function confirmDmgTable(rows) {
   const t = h('table'); t.append(h('thead', {}, h('tr', {}, h('th', {}, '技'), h('th', {}, 'ダメージ（最大HP比）'), h('th', {}, '確定数（いまのHP）'))));
   t.append(h('tbody', {}, rows.map(r => h('tr', {}, h('td', {}, r.move_ja, r.seen === true ? h('span', { class: 'tag seen' }, '見えた') : r.seen === false ? h('span', { class: 'tag est' }, '推定') : ''),
-    r.status_move ? h('td', { colspan: 2, class: 'mute' }, '変化技') : r.error ? h('td', { colspan: 2, class: 'wrn' }, r.error) : [h('td', {}, pct(r) + '（' + num(r) + '）'), h('td', {}, koEl(r.ko))]))));
+    r.status_move ? h('td', { colspan: 2, class: 'mute' }, '変化技') : r.error ? h('td', { colspan: 2, class: 'wrn' }, r.error) : [h('td', {}, pct(r) + '（' + num(r) + '）', r.recoil ? h('div', { class: 'note' }, r.recoil) : ''), h('td', {}, koEl(r.ko))]))));
   return h('div', { class: 'scroll' }, t);
 }
 function renderTurnOut() {
@@ -1971,6 +2067,7 @@ function renderTurnOut() {
     return;
   }
   const c = T.confirm, res = T.res;
+  if (c.replace) { renderReplaceOut(out, T); return; }
   // ---- 推奨（探索中は更新される）
   if (!res || !res.n_worlds) {
     out.append(h('div', { class: 'sec', style: 'margin-top:0' }, '推奨（自作ボットの物差しでの勝率）'));
@@ -2019,6 +2116,40 @@ function renderTurnOut() {
     out.append(dtl('mx', '自分の行動 × 相手の行動の表（自分の勝率）', h('div', { class: 'bx scroll' }, tb), false));
   }
   out.append(h('div', { class: 'note', style: 'margin-top:8px' }, '勝率は、自作ボットの模擬対戦の評価（−1〜＋1）を0〜100%に直した値で、確率として較正したものではありません（自作ボットの物差し）。相手の反応は「やや合理的に選ぶ」と仮定しています。1手先の読みと、その先16ターンの簡易な模擬対戦です。'));
+}
+
+/* ---- 自分の場のポケモンが倒れた後: 次に出すポケモンのおすすめ */
+function renderReplaceOut(out, T) {
+  const c = T.confirm, res = T.res;
+  const go = ti => h('button', { class: 'btn', type: 'button', onclick: () => sendOut(ti) }, S.me[ti].species_ja + 'を出した');
+  out.append(h('div', { class: 'sec', style: 'margin-top:0' }, '次に出すポケモンのおすすめ（' + c.fainted_ja + 'が倒れた後）'));
+  if (!res || !res.n_worlds) {
+    out.append(h('div', { class: 'mute' }, T.running ? '計算を始めました。最初の結果を待っています…（下の確定情報は先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
+    if (res && res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
+    out.append(h('div', { class: 'rbtn' }, c.options.map(o => go(o.team_index))));
+  } else {
+    const run = res.state === 'running', rc = res.recommend;
+    out.append(h('div', { class: 'note' }, run ? [stopBtn(), ' '] : '', (run ? '探索中… ' : res.state === 'error' ? '探索でエラー ' : res.state === 'stopped' ? '止めました ' : '完了 ')
+      + res.n_worlds + '通りの相手の型で計算・' + res.elapsed + '秒（上限' + res.limit + '秒）'));
+    out.append(h('div', { class: 'prog' }, h('i', { style: 'width:' + Math.min(100, Math.round(res.elapsed / res.limit * 100)) + '%' })));
+    if (res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
+    out.append(h('div', { class: 'hero' }, h('span', { class: 'act' }, rc.label), h('span', {}, '推定勝率 ', h('span', { class: 'wr' }, wp(rc.value) + '%')),
+      rc.close ? h('span', { class: 'wrn' }, '次点と差が小さい') : ''));
+    if (rc.reasons.length) out.append(h('ul', { class: 'rs' }, rc.reasons.map(x => h('li', {}, x))));
+    const t = h('table', { class: 'acts' });
+    t.append(h('thead', {}, h('tr', {}, h('th', {}, '出すポケモン'), h('th', {}, '推定勝率（±は誤差の目安）'), h('th', {}, '出した後の最初の行動'), h('th', {}, ''))));
+    t.append(h('tbody', {}, res.rows.map((r, k) => h('tr', { style: k === 0 ? 'background:var(--soft)' : '' },
+      h('td', {}, h('b', {}, S.me[r.team_index].species_ja), k === 0 ? h('span', { class: 'tag seen' }, '推奨') : ''),
+      h('td', {}, winCell(r.value, r.se)),
+      h('td', {}, (r.then || []).map(x => h('div', {}, x.label + '（' + wp(x.p) + '%）'))),
+      h('td', {}, go(r.team_index))))));
+    out.append(h('div', { class: 'scroll' }, t));
+  }
+  out.append(h('div', { class: 'sec' }, '出した場合の確定情報（想定した相手の型での計算）'));
+  c.options.forEach((o, i) => out.append(dtl('rp' + o.team_index,
+    o.me.species_ja + '　HP ' + o.me.hp + '/' + o.me.max_hp + '　素早さ ' + o.speed.me + ' ／ 相手（想定）' + o.speed.opp_assumed + ' → ' + o.speed.order,
+    h('div', { class: 'pair' }, h('div', {}, h('b', {}, '自分の技 → 相手'), confirmDmgTable(o.me_to_opp)), h('div', {}, h('b', {}, '相手の技 → 自分'), confirmDmgTable(o.opp_to_me))), i === 0)));
+  out.append(h('div', { class: 'note', style: 'margin-top:8px' }, '勝率は、自作ボットの物差しでの値です。出したときの設置技のダメージや、いかく等の特性も入れて計算しています。'));
 }
 
 /* ---------------------------------------------------------------- 起動 */
