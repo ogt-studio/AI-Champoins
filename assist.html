@@ -176,6 +176,13 @@ select.rkadd{font-size:13px;padding:2px 6px}
 .bdet .grow input{width:100%}
 .errbox{border:1px solid var(--bad);border-radius:8px;padding:6px 10px;margin-bottom:10px;background:var(--card)}
 .bres{position:sticky;top:8px;max-height:calc(100vh - 190px);min-height:260px;overflow:auto;padding:10px 14px;margin-bottom:0}
+.cardh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}
+.cardh h2{margin:0;font-size:17px}
+.cardh button{margin-left:auto}
+.bres{border-top:4px solid var(--accent)}
+.bsum{border-top:4px solid var(--warn);margin-top:12px;padding:10px 14px}
+.bsum table td,.bsum table th{padding:3px 8px;font-size:13px}
+.bsum.isstale #bFacts,.bsum.isstale #bAssume{opacity:.55}
 .stale{background:var(--sel);border:1px solid var(--warn);border-radius:8px;padding:6px 10px;margin-bottom:8px;font-size:13.5px}
 .bres.isstale #bOut{opacity:.55}
 .hero{border:2px solid var(--accent);background:var(--soft);border-radius:10px;padding:8px 14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;margin:6px 0}
@@ -318,16 +325,23 @@ button.tg.on{background:var(--accent);color:var(--accent-ink);border-color:var(-
       <section class="card" id="bOpp"></section>
     </div>
     <section class="card bres" id="bResWrap">
+      <div class="cardh"><h2>推奨行動</h2><span class="note">計算して、次の手を示す欄</span><button class="mini" type="button" id="toSum">相手の情報まとめへ ↓</button></div>
       <div class="stale" id="bStale" hidden><b>入力が変わりました。</b>下の推奨は前の入力のものです。「推奨を出す」で更新します。</div>
-      <div id="bInfer" class="inf"></div>
       <div id="bOut"></div>
     </section>
   </div>
+  <section class="card bsum" id="bSum">
+    <div class="cardh"><h2>相手の情報まとめ</h2><span class="note">分かったことと、推定を整理する欄</span><button class="mini" type="button" id="toRec">推奨行動へ ↑</button></div>
+    <div id="bOppSum"></div>
+    <div id="bInfer" class="inf"></div>
+    <div id="bAssume"></div>
+    <div id="bFacts"></div>
+  </section>
   <section class="card logc" id="bLog"></section>
   <details class="cond" style="margin-bottom:14px"><summary>使い方・注記</summary>
     <div class="bx"><div class="note">
       毎ターン、変わったところだけ直します（HP → 状態・ランク → 見えた技）。HP欄で Enter、または Ctrl+Enter で「推奨を出す」。Alt+1 で自分のHP、Alt+2 で相手のHPへ。
-      技を出し終えたら「ターンの結果を入れる」を押し、<b>自分の技・相手の技・どちらが先に動いたか・ターン後のHP</b>を入れて「確定して次のターンへ」。入れた内容（受けたダメージ・与えたダメージ・行動順）から、相手の持ち物・特性・性格・能力ポイントの有力候補を右の「相手の型の推定」に出し、次の推奨の計算にも使います。交代した・外れた・まもるで防がれた・技以外のダメージが混ざった場合は、その旨を選ぶか、その数字は使われません。
+      技を出し終えたら「ターンの結果を入れる」を押し、<b>自分の技・相手の技・どちらが先に動いたか・ターン後のHP</b>を入れて「確定して次のターンへ」。入れた内容（受けたダメージ・与えたダメージ・行動順）から、相手の持ち物・特性・性格・能力ポイントの有力候補を下の「相手の情報まとめ」に出し、次の推奨の計算にも使います。交代した・外れた・まもるで防がれた・技以外のダメージが混ざった場合は、その旨を選ぶか、その数字は使われません。
       事前に「試合の準備」で自分の6匹と相手の6匹を入れてください。勝率は<b>自作ボットの物差しでの勝率</b>です（確率として較正したものではなく、人間の上位に対する強さは未検証）。
     </div></div>
   </details>
@@ -411,9 +425,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=5c983c00', location.href).href;
+    const url = new URL('bundle.json?v=6d8fd019', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=5c983c00');
+      const w = new Worker('pyworker.js?v=6d8fd019');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -921,26 +935,38 @@ async function runSelect(reseed) {
   } catch (e) { err.append(h('div', { class: 'err' }, '× ' + e.message)); st.textContent = ''; }
   R.selBusy = false; btn.disabled = false;
 }
+/* ---- メガシンカできるポケモンが2匹以上入る選出: どちらをメガシンカするか */
+function megaPlanBox(p) {
+  const vs = list => list.map(x => x.name + '（' + x.before + '%→' + x.after + '%）').join('、');
+  return h('div', { class: 'box', id: 'megaPlan', style: 'margin-top:8px' },
+    h('div', {}, h('b', {}, 'メガシンカするのは ' + p.name), '（メガシンカは1試合に1匹だけ。' + p.others.join('・') + 'はメガシンカせずに戦う想定で、メガストーンの持ち物の効果はありません）'),
+    p.why.length ? h('div', { style: 'margin-top:4px' }, p.name + 'がメガシンカで伸びる相手（1対1の勝ちやすさ）: ' + vs(p.why)) : '',
+    p.switch.map(s => h('div', { style: 'margin-top:4px' }, h('b', {}, s.name + 'に切り替える目安: '), '相手が ' + vs(s.vs) + ' を出してきたとき')),
+    p.switch.length ? '' : h('div', { style: 'margin-top:4px' }, '切り替えたほうがよい相手は、特に見つかりません。'),
+    h('div', { class: 'note', style: 'margin-top:4px' }, p.options.map(o => o.name + 'をメガシンカ: 平均' + o.avg + '%・最悪' + o.worst + '%').join(' ／ ')));
+}
 function renderSelect() {
   const out = $('#selOut'), j = R.rec; out.replaceChildren();
   if (!j) return;
   const rc = j.recommend;
   out.append(h('div', { class: 'box', style: 'margin-top:10px;font-size:16px' },
-    h('b', {}, 'おすすめの選出: '), rc.names.map((n, k) => h('span', {}, k ? ' → ' : '', k === 0 ? h('b', {}, n + '（先頭）') : n)),
+    h('b', {}, 'おすすめの選出: '), rc.names.map((n, k) => h('span', {}, k ? ' → ' : '', k === 0 ? h('b', {}, n + '（先頭）') : n, j.mega_plan && rc.order[k] === rc.mega ? h('span', { class: 'tag seen' }, 'メガシンカする') : '')),
     h('div', { class: 'note' }, '相手の選出の見込みで重み付けした平均 ' + rc.avg + '% ／ 最悪の相手の選出に当たった場合 ' + rc.worst + '%（自作ボットの物差しでの値）')));
+  if (j.mega_plan) out.append(megaPlanBox(j.mega_plan));
   out.append(h('h3', {}, 'この3匹を選ぶ理由（1対1の勝ちやすさ）'));
   out.append(h('ul', {}, rc.reasons.map(r => h('li', {}, h('b', {}, r.name), '　得意: ' + r.good.map(g => g.name + ' ' + g.pct + '%').join('、') + '　／　苦手: ' + r.bad.map(g => g.name + ' ' + g.pct + '%').join('、')))));
   // 1対1の表
   out.append(h('h3', {}, '1対1の勝ちやすさ（自分の行が、相手の列に勝つ%。相手の型は使用率からサンプル）'));
   const t = h('table', { class: 'mx' }), chosen = new Set(rc.order);
   t.append(h('thead', {}, h('tr', {}, h('th', {}, ''), j.opp.map(o => h('th', {}, o.species_ja)))));
-  t.append(h('tbody', {}, j.me.map((m, i) => h('tr', {}, h('th', { class: 'rowh' }, (chosen.has(i) ? '★ ' : '') + m.species_ja + (m.mega ? '（メガ）' : '')),
-    j.matrix[i].map(p => h('td', { style: heat(p) + ';cursor:default;text-align:center' }, p.toFixed(0) + '%'))))));
+  const cellsOf = row => row.map(p => h('td', { style: heat(p) + ';cursor:default;text-align:center' }, p.toFixed(0) + '%'));
+  t.append(h('tbody', {}, j.me.map((m, i) => [h('tr', {}, h('th', { class: 'rowh' }, (chosen.has(i) ? '★ ' : '') + m.species_ja + (m.mega ? '（メガ）' : '')), cellsOf(j.matrix[i])),
+    (j.matrix_base || {})[i] ? h('tr', {}, h('th', { class: 'rowh' }, h('span', { class: 'mute' }, '└ メガしない場合')), cellsOf(j.matrix_base[i])) : ''])));
   out.append(h('div', { class: 'scroll' }, t));
   // 候補
   out.append(h('h3', {}, '選出の候補（上位6つ。総合＝平均と最悪の半々）'));
   const c = h('table'); c.append(h('thead', {}, h('tr', {}, h('th', {}, '先頭 → 2匹目 → 3匹目'), h('th', { class: 'r' }, '平均'), h('th', { class: 'r' }, '最悪'), h('th', { class: 'r' }, '総合'))));
-  c.append(h('tbody', {}, j.candidates.map(x => h('tr', {}, h('td', {}, x.names.join(' → '), x.chosen ? h('span', { class: 'tag seen' }, '推奨') : ''), h('td', { class: 'r' }, x.avg + '%'), h('td', { class: 'r' }, x.worst + '%'), h('td', { class: 'r' }, x.score + '%')))));
+  c.append(h('tbody', {}, j.candidates.map(x => h('tr', {}, h('td', {}, x.names.join(' → '), x.order.filter(i => j.me[i].mega).length > 1 ? h('span', { class: 'note' }, '　メガは' + j.me[x.mega].species_ja) : '', x.chosen ? h('span', { class: 'tag seen' }, '推奨') : ''), h('td', { class: 'r' }, x.avg + '%'), h('td', { class: 'r' }, x.worst + '%'), h('td', { class: 'r' }, x.score + '%')))));
   out.append(c);
   // 相手の選出の見込み
   out.append(h('h3', {}, '相手の選出の見込み'));
@@ -981,7 +1007,7 @@ function dtl(key, summary, kids, defOpen, cls) {
   const open = key && R.open && key in R.open ? R.open[key] : !!defOpen;
   return h('details', { class: cls || 'cond', open: open, ontoggle: e => { if (key) (R.open = R.open || {})[key] = e.target.open; } }, h('summary', {}, summary), kids);
 }
-function bChanged() { touch(); if (R.turn) { R.turnStale = true; $('#bStale').hidden = false; $('#bResWrap').classList.add('isstale'); } }
+function bChanged() { touch(); renderOppSum(); if (R.turn) { R.turnStale = true; $('#bStale').hidden = false; $('#bResWrap').classList.add('isstale'); $('#bSum').classList.add('isstale'); } }
 
 /* ---- ランク: ダメージ計算と同じ −／値／＋。閉じている間は、変化している能力の行だけを出す（値を押すと0に戻る） */
 const RANK_LETTER = { atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' };
@@ -1847,6 +1873,22 @@ function renderInfer() {
   box.append(h('div', { class: 'note' }, '確率は、使用率などから作った候補' + ((I.mons[0] || {}).n_cands || '') + '通りのうち、観測と矛盾しないものの重みです。観測が少ないうちは目安で、外れることもあります。'));
 }
 
+/* ---- 相手の手持ちの一覧（入力と、戦闘中に分かったことのまとめ） */
+function renderOppSum() {
+  const box = $('#bOppSum'); if (!box) return; box.replaceChildren();
+  const list = S.opp.map((o, i) => [o, i]).filter(([o]) => o.name.trim());
+  box.append(h('div', { class: 'sec', style: 'margin-top:0' }, '相手の手持ち'));
+  if (!list.length) { box.append(h('div', { class: 'mute' }, '「試合の準備」で相手の6匹を入れると、ここに一覧が出ます。')); return; }
+  const out3 = S.opp.filter(o => o.seen).length >= 3;
+  const state = (o, i) => o.seen && +o.hp_pct === 0 ? 'ひんし' : o.seen && S.battle.oppActive === i ? '場に出ている' : o.seen ? '控え' : out3 ? '選ばれていない' : '未登場';
+  const known = o => [].concat(o.moves.some(m => m.trim()) ? ['技: ' + o.moves.filter(m => m.trim()).join('・')] : [],
+    o.item ? ['持ち物: ' + o.item + (o.item_gone ? '（なくなった）' : '')] : [], o.ability ? ['特性: ' + o.ability] : [], o.status ? ['状態異常あり'] : []).join(' ／ ');
+  const t = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'ポケモン'), h('th', {}, 'いま'), h('th', {}, 'HP'), h('th', {}, '分かったこと'))));
+  t.append(h('tbody', {}, list.map(([o, i]) => h('tr', { style: o.seen && S.battle.oppActive === i ? 'background:var(--soft)' : '' },
+    h('td', {}, h('b', {}, o.name)), h('td', {}, state(o, i)), h('td', {}, o.seen ? o.hp_pct + '%' : '—'), h('td', {}, known(o) || h('span', { class: 'mute' }, 'まだなし'))))));
+  box.append(h('div', { class: 'scroll' }, t));
+}
+
 /* ---- 戦闘ログ（ターンごと）。出来事ごとに、受けた・与えたダメージと合う型の場合分けの表を出す */
 function renderLog() {
   const box = $('#bLog'); if (!box) return; box.replaceChildren();
@@ -2054,7 +2096,7 @@ function oppFormSel(o, forms) {
     forms.map((f, i) => h('option', { value: i, selected: !!o.mega_done && i === k }, f.ja)),
     o.mega_done && k < 0 ? h('option', { value: '?', selected: true }, 'した（形を選ぶ）') : '');
 }
-function renderBattle() { renderBTop(); renderBField(); renderBMe(); renderBOpp(); renderResult(); renderInfer(); renderLog(); renderTurnOut(); }
+function renderBattle() { renderBTop(); renderBField(); renderBMe(); renderBOpp(); renderResult(); renderOppSum(); renderInfer(); renderLog(); renderTurnOut(); }
 
 function buildTurnReq() {
   const bt = S.battle;
@@ -2119,20 +2161,20 @@ function whyBox(w) {
   return box;
 }
 function renderTurnOut() {
-  const out = $('#bOut'); out.replaceChildren();
+  const out = $('#bOut'), facts = $('#bFacts'), assume = $('#bAssume'); out.replaceChildren(); facts.replaceChildren(); assume.replaceChildren();
   const T = R.turn, stale = !!(T && R.turnStale);
-  $('#bStale').hidden = !stale; $('#bResWrap').classList.toggle('isstale', stale);
+  $('#bStale').hidden = !stale; $('#bResWrap').classList.toggle('isstale', stale); $('#bSum').classList.toggle('isstale', stale);
   if (!T) {
-    out.append(h('div', { class: 'mute' }, '左の入力を直して「推奨を出す」（HP欄で Enter）を押すと、ここに推奨と確定情報が出ます。'));
+    out.append(h('div', { class: 'mute' }, '左の入力を直して「推奨を出す」（HP欄で Enter）を押すと、ここに推奨が出ます。相手の型の推定と確定情報は、下の「相手の情報まとめ」に出ます。'));
     if (!S.me.length || !S.opp.some(o => o.name.trim())) out.append(h('div', { class: 'wrn', style: 'margin-top:6px' }, '先に「試合の準備」で、自分の6匹と相手の6匹を入れてください。'));
     return;
   }
   const c = T.confirm, res = T.res;
-  if (c.replace) { renderReplaceOut(out, T); return; }
+  if (c.replace) { renderReplaceOut(out, T, facts); return; }
   // ---- 推奨（探索中は更新される）
   if (!res || !res.n_worlds) {
     out.append(h('div', { class: 'sec', style: 'margin-top:0' }, '推奨（自作ボットの物差しでの勝率）'));
-    out.append(h('div', { class: 'mute' }, T.running ? '探索を始めました。最初の結果を待っています…（下の確定情報は先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
+    out.append(h('div', { class: 'mute' }, T.running ? '探索を始めました。最初の結果を待っています…（確定情報は下のまとめに先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
     if (res && res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
   } else {
     const run = res.state === 'running', rc = res.recommend;
@@ -2158,18 +2200,18 @@ function renderTurnOut() {
   }
   // ---- 確定情報（探索より先に出る）
   const sp = c.speed;
-  out.append(h('div', { class: 'sec' }, '確定情報（想定した相手の型での計算）'));
-  out.append(h('div', { class: 'box' }, '自分 ', h('b', {}, c.me.species_ja), c.me.mega_assumed ? h('span', { class: 'tag est' }, 'メガシンカ後で計算') : '', ' HP ' + c.me.hp + '/' + c.me.max_hp + '　対　相手 ', h('b', {}, c.opp.species_ja), ' HP ' + c.opp.hp_pct + '%（想定 ' + c.opp.hp + '/' + c.opp.max_hp + '）'
+  facts.append(h('div', { class: 'sec' }, '確定情報（想定した相手の型での計算）'));
+  facts.append(h('div', { class: 'box' }, '自分 ', h('b', {}, c.me.species_ja), c.me.mega_assumed ? h('span', { class: 'tag est' }, 'メガシンカ後で計算') : '', ' HP ' + c.me.hp + '/' + c.me.max_hp + '　対　相手 ', h('b', {}, c.opp.species_ja), ' HP ' + c.opp.hp_pct + '%（想定 ' + c.opp.hp + '/' + c.opp.max_hp + '）'
     + '　持ち物: ' + (c.opp.item_ja || 'なし') + (c.opp.item_known ? '' : '（推定）') + '　特性: ' + c.opp.ability_ja + (c.opp.ability_known ? '' : '（推定）')));
-  out.append(h('div', { style: 'margin:6px 0' }, '素早さ: 自分 ' + sp.me + ' ／ 相手（想定）' + sp.opp_assumed + ' → ', h('span', { class: 'pill ' + (sp.order.includes('こちら') ? 'me' : sp.order.includes('相手') ? 'opp' : 'tie') }, sp.order + (sp.trick_room ? '（トリックルーム）' : '')),
+  facts.append(h('div', { style: 'margin:6px 0' }, '素早さ: 自分 ' + sp.me + ' ／ 相手（想定）' + sp.opp_assumed + ' → ', h('span', { class: 'pill ' + (sp.order.includes('こちら') ? 'me' : sp.order.includes('相手') ? 'opp' : 'tie') }, sp.order + (sp.trick_room ? '（トリックルーム）' : '')),
     sp.contested ? h('span', { class: 'wrn' }, '　※相手が最速（' + sp.opp_fastest + '）なら「' + sp.order_if_fastest + '」') : ''));
-  out.append(h('div', { class: 'pair' }, h('div', {}, h('b', {}, '自分の技 → 相手'), confirmDmgTable(c.me_to_opp)), h('div', {}, h('b', {}, '相手の技 → 自分'), confirmDmgTable(c.opp_to_me))));
-  if ((c.notes_opp || []).length) out.append(h('div', { class: 'note wrn' }, '注意（相手）: ' + c.notes_opp.join('／')));
+  facts.append(h('div', { class: 'pair' }, h('div', {}, h('b', {}, '自分の技 → 相手'), confirmDmgTable(c.me_to_opp)), h('div', {}, h('b', {}, '相手の技 → 自分'), confirmDmgTable(c.opp_to_me))));
+  if ((c.notes_opp || []).length) facts.append(h('div', { class: 'note wrn' }, '注意（相手）: ' + c.notes_opp.join('／')));
   if (!res || !res.n_worlds) return;
   // ---- 補足（折りたたみ。開閉は覚える）
   const oa = res.opp_assumption;
   const chipsOf = (title, arr) => h('div', {}, h('b', {}, title + ': '), arr.map(x => h('span', { class: 'chip' }, x.name + ' ' + wp(x.p) + '%')));
-  out.append(dtl('oa', '相手の型の想定（世界ごとに使用率と見えた情報からサンプルした割合）', h('div', { class: 'bx', style: 'display:block' }, chipsOf('持ち物', oa.item), chipsOf('特性', oa.ability), chipsOf('技', oa.move)), false));
+  assume.append(dtl('oa', '相手の型の想定（世界ごとに使用率と見えた情報からサンプルした割合）', h('div', { class: 'bx', style: 'display:block' }, chipsOf('持ち物', oa.item), chipsOf('特性', oa.ability), chipsOf('技', oa.move)), false));
   const mx = res.matrix;
   if (mx.cols.length) {
     const tb = h('table', { class: 'mx' });
@@ -2181,12 +2223,12 @@ function renderTurnOut() {
 }
 
 /* ---- 自分の場のポケモンが倒れた後: 次に出すポケモンのおすすめ */
-function renderReplaceOut(out, T) {
+function renderReplaceOut(out, T, facts) {
   const c = T.confirm, res = T.res;
   const go = ti => h('button', { class: 'btn', type: 'button', onclick: () => sendOut(ti) }, S.me[ti].species_ja + 'を出した');
   out.append(h('div', { class: 'sec', style: 'margin-top:0' }, '次に出すポケモンのおすすめ（' + c.fainted_ja + 'が倒れた後）'));
   if (!res || !res.n_worlds) {
-    out.append(h('div', { class: 'mute' }, T.running ? '計算を始めました。最初の結果を待っています…（下の確定情報は先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
+    out.append(h('div', { class: 'mute' }, T.running ? '計算を始めました。最初の結果を待っています…（確定情報は下のまとめに先に出ています）　' : '結果がありません。', T.running ? stopBtn() : ''));
     if (res && res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
     out.append(h('div', { class: 'rbtn' }, c.options.map(o => go(o.team_index))));
   } else {
@@ -2208,12 +2250,15 @@ function renderReplaceOut(out, T) {
       h('td', {}, go(r.team_index))))));
     out.append(h('div', { class: 'scroll' }, t));
   }
-  out.append(h('div', { class: 'sec' }, '出した場合の確定情報（想定した相手の型での計算）'));
-  c.options.forEach((o, i) => out.append(dtl('rp' + o.team_index,
+  facts.append(h('div', { class: 'sec' }, '出した場合の確定情報（想定した相手の型での計算）'));
+  c.options.forEach((o, i) => facts.append(dtl('rp' + o.team_index,
     o.me.species_ja + '　HP ' + o.me.hp + '/' + o.me.max_hp + '　素早さ ' + o.speed.me + ' ／ 相手（想定）' + o.speed.opp_assumed + ' → ' + o.speed.order,
     h('div', { class: 'pair' }, h('div', {}, h('b', {}, '自分の技 → 相手'), confirmDmgTable(o.me_to_opp)), h('div', {}, h('b', {}, '相手の技 → 自分'), confirmDmgTable(o.opp_to_me))), i === 0)));
   out.append(h('div', { class: 'note', style: 'margin-top:8px' }, '勝率は、自作ボットの物差しでの値です。出したときの設置技のダメージや、いかく等の特性も入れて計算しています。'));
 }
+
+$('#toSum').onclick = () => $('#bSum').scrollIntoView({ block: 'start' });
+$('#toRec').onclick = () => $('#bResWrap').scrollIntoView({ block: 'start' });
 
 /* ---------------------------------------------------------------- 起動 */
 async function init() {
