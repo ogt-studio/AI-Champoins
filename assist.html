@@ -398,9 +398,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=947c601c', location.href).href;
+    const url = new URL('bundle.json?v=5a12b073', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=947c601c');
+      const w = new Worker('pyworker.js?v=5a12b073');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -1105,7 +1105,7 @@ function buildBattleRecord(o) {
   const team = S.opp.map(oppN).filter(Boolean);
   const oppSel = [];
   const addSel = n => { if (n && team.includes(n) && !oppSel.includes(n)) oppSel.push(n); };
-  hist.forEach(r => { addSel((r.opp_name || '').trim()); addSel((r.opp_in || '').trim()); });
+  hist.forEach(r => { addSel((r.opp_name || '').trim()); addSel((r.opp_in || '').trim()); addSel((r.opp_next || '').trim()); });
   const cur = S.opp[bt.oppActive]; if (cur && cur.seen) addSel(oppN(cur));
   S.opp.forEach(x => { if (x.seen) addSel(oppN(x)); });
   const br = (bt.brought || []).filter(i => me[i]), lead = hist.length ? hist[0].my_idx : bt.active;
@@ -1135,6 +1135,35 @@ function openExport() {
   renderExport(); $('#bExport').scrollIntoView({ block: 'nearest' });
 }
 function closeExport() { R.exp = null; renderExport(); }
+/* ---- 記録を data/battles に直接書く
+   PCのサーバー版: サーバーが書く。公開版: ブラウザは勝手にフォルダへ書けないので、PCの Chrome/Edge で、最初の1回だけフォルダを選んでもらい、覚えておく */
+let battleDir = null;       // 選んだフォルダ（ブラウザに覚えさせる）
+const dirStore = (mode, fn) => new Promise((res, rej) => {
+  const open_ = indexedDB.open('champs-assist-fs', 1);
+  open_.onupgradeneeded = () => open_.result.createObjectStore('h');
+  open_.onerror = () => rej(open_.error);
+  open_.onsuccess = () => { const tx = open_.result.transaction('h', mode), q = fn(tx.objectStore('h')); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error); };
+});
+dirStore('readonly', st => st.get('battles')).then(d => { if (d) { battleDir = d; if (R.exp) renderExport(); } }).catch(() => {});
+const canPickDir = () => typeof window.showDirectoryPicker === 'function';
+async function pickBattleDir() {
+  const d = await window.showDirectoryPicker({ id: 'champs-battles', mode: 'readwrite' });
+  if (d.name !== 'battles' && !(await askYesNo('選んだフォルダは「' + d.name + '」です。ふつうは AI-Champions の data フォルダの中の「battles」を選びます。このフォルダに保存しますか？'))) return null;
+  battleDir = d; dirStore('readwrite', st => st.put(d, 'battles')).catch(() => {});
+  return d;
+}
+async function writeToDir(b) {      // 1試合 = 1ファイル（同じ試合の保存し直しは上書き）
+  const opt = { mode: 'readwrite' };
+  if (battleDir.queryPermission && (await battleDir.queryPermission(opt)) !== 'granted' && (await battleDir.requestPermission(opt)) !== 'granted') throw new Error('フォルダへの書き込みが許可されませんでした');
+  const name = 'battle-' + b.id + '.jsonl', f = await battleDir.getFileHandle(name, { create: true }), wr = await f.createWritable();
+  await wr.write(JSON.stringify(b) + '\n'); await wr.close();
+  return battleDir.name + ' / ' + name;
+}
+async function writeBattle(b) {     // data/battles に書けたら書いた場所を返す。書ける手段が無ければ null
+  if (!LOCAL) return (await api('/api/battle_save', { record: b })).file;
+  if (!battleDir) return null;
+  return writeToDir(b);
+}
 function renderExport() {
   const box = $('#bExport'), e = R.exp; box.replaceChildren(); box.hidden = !e; if (!e) return;
   const rec = buildBattleRecord(e), line = JSON.stringify(rec);
@@ -1142,21 +1171,31 @@ function renderExport() {
   const msg = h('span', { class: 'note', id: 'expMsg' });
   const say = (t, bad) => { msg.textContent = t; msg.classList.toggle('bad', !!bad); };
   const resBtn = ([v, n]) => h('button', { type: 'button', class: 'tg' + (e.result === v ? ' on' : ''), onclick: () => { e.result = v; renderExport(); } }, n);
-  const toLogBtn = async () => {
-    if (!e.result) { say('先に、結果（勝ち・負け・引き分け・不明）を選んでください。', true); return; }
-    const b = buildBattleRecord(e); b.result = e.result;
-    try { const n = await window.parent.BL.addBattle(b); S.battle.exported = true; save(); say('対戦記録に保存しました（合計 ' + n + ' 件）。「対戦記録」タブの履歴で確認・編集できます。'); }
-    catch (err) { say('保存できませんでした: ' + err.message, true); }
+  const record = () => { const b = buildBattleRecord(e); b.result = e.result || 'unknown'; return b; };
+  const needResult = () => { if (!e.result) say('先に、結果（勝ち・負け・引き分け・不明）を選んでください。', true); return !e.result; };
+  const done = t => { S.battle.exported = true; save(); say(t); };
+  const saveBtn = async () => {           // 対戦記録（統合ページ）と data/battles の両方へ
+    if (needResult()) return;
+    const b = record(), ok = [], ng = [];
+    try { const where = await writeBattle(b); if (where) ok.push(where + ' に保存'); } catch (err) { ng.push('フォルダ: ' + err.message); }
+    if (toLog) { try { const n = await window.parent.BL.addBattle(b); ok.push('対戦記録に保存（合計 ' + n + ' 件）'); } catch (err) { ng.push('対戦記録: ' + err.message); } }
+    if (ok.length) done(ok.join('、') + 'しました。' + (ng.length ? '　失敗: ' + ng.join('、') : ''));
+    else say('保存できませんでした: ' + (ng.join('、') || '保存先がありません'), true);
+  };
+  const chooseBtn = async () => {
+    try { if (!(await pickBattleDir())) return; } catch (err) { if (err.name !== 'AbortError') say('フォルダを選べませんでした: ' + err.message, true); return; }
+    renderExport();
+    const m2 = $('#expMsg'); if (m2) m2.textContent = '保存先を「' + battleDir.name + '」にしました。「保存」を押すと、そこに書きます。';
   };
   const copy = async () => {
     const b = buildBattleRecord(e); b.result = e.result || 'unknown'; const t = JSON.stringify(b);
-    try { await navigator.clipboard.writeText(t); S.battle.exported = true; save(); say('コピーしました（1行のJSON）。対戦記録の「出力」と同じ形です。'); }
+    try { await navigator.clipboard.writeText(t); done('コピーしました（1行のJSON）。対戦記録の「出力」と同じ形です。'); }
     catch (err) { const ta = h('textarea', { rows: 3, readonly: true }, t); box.append(ta); ta.select(); say('自動コピーできませんでした。下の文字を手でコピーしてください。', true); }
   };
   const file = () => {
     const b = buildBattleRecord(e); b.result = e.result || 'unknown';
     const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(b) + '\n'], { type: 'application/x-ndjson' })), download: 'battle-' + b.date.slice(0, 10) + '.jsonl' });
-    document.body.append(a); a.click(); a.remove(); S.battle.exported = true; save(); say('ファイルに保存しました（data/battles/ に置くと集計に使われます）。');
+    document.body.append(a); a.click(); a.remove(); done('ダウンロードしました（data/battles/ に置くと集計に使われます）。');
   };
   const nTurns = h('input', { type: 'number', class: 'hp', min: 1, max: 99, value: e.turns || '', inputmode: 'numeric', 'aria-label': 'ターン数', oninput: ev => { e.turns = parseInt(ev.target.value) || null; } });
   box.append(
@@ -1167,10 +1206,14 @@ function renderExport() {
     h('div', { class: 'note' }, '相手の6匹: ' + (rec.opp.team.join('、') || '（なし）') + '　／　相手の選出: ' + (rec.opp.select.join(' → ') || '（未入力）') + '　／　自分の選出: ' + (rec.me.select.join(' → ') || '（未入力）')
       + '　／　ターンごとの記録 ' + rec.turns_log.length + ' 件・見えた情報 ' + Object.keys(rec.opp.revealed).length + ' 匹'),
     h('div', { class: 'rbtn' },
-      toLog ? h('button', { class: 'btn pri', type: 'button', onclick: toLogBtn }, '対戦記録に保存') : '',
-      h('button', { class: toLog ? 'btn' : 'btn pri', type: 'button', onclick: copy }, 'JSONをコピー'),
-      h('button', { class: 'btn', type: 'button', onclick: file }, 'ファイルに保存'),
-      h('button', { class: 'btn', type: 'button', onclick: closeExport }, '閉じる'), msg));
+      h('button', { class: 'btn pri', id: 'expSave', type: 'button', onclick: saveBtn },
+        !LOCAL ? (toLog ? '保存（対戦記録と data/battles）' : 'data/battles に保存') : battleDir ? (toLog ? '保存（対戦記録と選んだフォルダ）' : '選んだフォルダに保存') : toLog ? '対戦記録に保存' : ''),
+      LOCAL && canPickDir() ? h('button', { class: 'btn', type: 'button', onclick: chooseBtn }, battleDir ? '保存先を選び直す' : 'data/battles フォルダを選ぶ') : '',
+      h('button', { class: 'btn', type: 'button', onclick: copy }, 'JSONをコピー'),
+      h('button', { class: 'btn', type: 'button', onclick: file }, 'ダウンロード'),
+      h('button', { class: 'btn', type: 'button', onclick: closeExport }, '閉じる'), msg),
+    LOCAL && canPickDir() && !battleDir ? h('div', { class: 'note' }, 'PCでは、最初の1回だけ「data/battles フォルダを選ぶ」で AI-Champions の data フォルダの中の battles を選ぶと、次からは「保存」でそこに直接入ります（ダウンロードから移さなくて済みます）。') : '');
+  if (!toLog && LOCAL && !battleDir) $('#expSave').remove();      // 保存先がまだ無いときは、ボタンを出さない
 }
 async function newBattle() {
   const unsaved = (S.battle.history || []).length && !S.battle.exported ? 'この試合は、まだ「試合を記録に残す」をしていません（残す場合は、いったん「やめる」を押して、先に残してください）。\n\n' : '';
@@ -1199,7 +1242,7 @@ function openResult() {
   const m = S.me[bt.active], o = S.opp[bt.oppActive];
   if (!o) { toast('場に出ている相手のポケモンを選んでから押してください。'); focusId('bOppAct'); return; }
   if (R.flushMove) R.flushMove();
-  const side = () => ({ in: '', hit: null, end: null, entry: null, hitFor: null, endFor: null, src: {}, toxN: null });
+  const side = () => ({ in: '', hit: null, end: null, entry: null, hitFor: null, endFor: null, src: {}, toxN: null, next: '' });
   R.res = { turn: bt.turn, meIdx: bt.active, oppIdx: bt.oppActive,
     before: { me_hp: hpNow(m), opp_pct: o.hp_pct, me_status: m.status || '', me_boosts: Object.assign({}, m.boosts), opp_status: o.status || '', opp_boosts: Object.assign({}, o.boosts),
       me_mega: !!m.mega_done, opp_mega: !!o.mega_done, field: JSON.parse(JSON.stringify(S.field)) },
@@ -1299,8 +1342,14 @@ function sideValues(r, f, s) {       // 当たった相手と、その前・直�
       else if (x.end - sumT > before + (s === 'me' ? 0 : 1.5)) why = '入れた値と増減の内容が合わないため';
     } else hit = before;
   }
-  const endDef = t === Y ? (t === null ? beforeOf(Y) : clamp(hit + sumT, Y)) : clamp(beforeOf(Y) + (t === Y ? 0 : sumY), Y);
+  const endDef = t === Y ? (hit <= 0 ? 0 : clamp(hit + sumT, Y)) : clamp(beforeOf(Y) + sumY, Y);     // 技で倒れたら、回復は起きない
   return { A: A, t: t, Y: Y, before: before, hit: hit, end: x.end === null ? endDef : x.end, why: why, derived: derived };
+}
+function faintCandidates(s, fainted) {       // 倒れたあとに出せるポケモン
+  const bt = S.battle;
+  if (s === 'me') return (bt.brought && bt.brought.length ? bt.brought : S.me.map((_, i) => i)).filter(i => i !== fainted && hpNow(S.me[i]) > 0);
+  const nSeen = S.opp.filter(x => x.seen).length + (S.opp[fainted].seen ? 0 : 1);
+  return S.opp.map((_, i) => i).filter(i => i !== fainted && S.opp[i].name.trim() && S.opp[i].hp_pct > 0 && (S.opp[i].seen || nSeen < 3));
 }
 function renderResult() {
   const box = $('#bResult'), r = R.res; box.replaceChildren(); box.hidden = !r; if (!r) return;
@@ -1344,7 +1393,8 @@ function renderResult() {
   const hpRows = s => {
     const v = sideValues(r, f, s), x = r[s], unit = s === 'me' ? '' : '%', id = s === 'me' ? 'rMe' : 'rOpp';
     const num = (i, val, fn, iid, label) => h('input', { type: 'number', class: 'hp', id: iid, min: 0, max: monMax(s, i), value: val, inputmode: 'numeric', 'aria-label': label, onfocus: selectAll, onkeydown: enter,
-      oninput: e => { fn(e.target.value === '' ? null : Math.max(0, Math.min(monMax(s, i), Math.round(+e.target.value)))); upd(); } });
+      oninput: e => { fn(e.target.value === '' ? null : Math.max(0, Math.min(monMax(s, i), Math.round(+e.target.value)))); upd(); },
+      onchange: () => { if ((sideValues(r, f, s).end <= 0) !== (v.end <= 0)) setTimeout(() => { if (R.res === r) redraw(); }, 0); } });
     const wrap = (inp, i) => h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, inp, h('span', { class: 'mute' }, s === 'me' ? '/ ' + monMax(s, i) : '%'));
     const dmg = h('span', { class: 'dmg' }), warn = h('div', { class: 'note wrn' }), out = [];
     let hitEl = null, endEl = null;
@@ -1365,8 +1415,22 @@ function renderResult() {
       hitEl = num(v.t, v.hit, n => { x.hit = n; }, id + 'Hit', '技を受けた直後のHP');
       out.push(h('div', { class: 'rrow' }, f2('技を受けた直後のHP（' + monName(s, v.t) + '）' + (v.t === v.Y ? '・自動' : ''), wrap(hitEl, v.t)), h('span', { class: 'mute' }, '受ける前 ' + v.before + unit), dmg), warn);
     }
+    // ひんし → 次に出したポケモン
+    const down = v.end <= 0;
+    out.push(h('div', { class: 'rrow' }, tg(v.t === null ? 'ひんしになった' : '技でひんしになった', down, () => {
+      if (down) { x.hit = null; x.end = null; x.next = ''; } else { if (v.t === v.Y) x.hit = 0; x.end = 0; }
+      redraw();
+    })));
+    if (down) {
+      const cand = faintCandidates(s, v.Y);
+      out.push(h('div', { class: 'rrow' },
+        f2('次に出したポケモン', selectOf([['', cand.length ? '（あとで選ぶ）' : '（残りがいません）']].concat(cand.map(i => [String(i), monName(s, i) + (s === 'opp' && !S.opp[i].seen ? '（初めて出た）' : '')])),
+          x.next, val => { x.next = val; redraw(id + 'Next'); }, { id: id + 'Next' })),
+        h('span', { class: 'note' }, '先に倒れて技が出せなかった場合は、「使った技」を「動けなかった」にしてください。')));
+    }
     const upd = () => {
       const w = sideValues(r, f, s);
+      if ((w.end <= 0) !== down && document.activeElement !== endEl && document.activeElement !== hitEl) redraw();
       if (w.t !== null) { const d = w.before - w.hit; dmg.textContent = d > 0 ? '＝ 技のダメージ ' + d + unit : d < 0 ? '＝ 回復 ' + (-d) + unit : '＝ ダメージなし'; }
       warn.textContent = w.why ? '⚠ ' + w.why + '、このダメージは推定に使いません。直後の値が分かれば、直接入れてください。' : '';
       if (x.end === null && document.activeElement !== endEl) endEl.value = w.end;
@@ -1423,9 +1487,13 @@ function confirmResult() {
       unknown: sw && r[s].entry === null && hazard(s) };
   };
   const tm = tgt('me'), to = tgt('opp'), inMe = inIdx(r, 'me');
+  const next = {};
+  SIDES.forEach(s => { next[s] = V[s].end <= 0 && r[s].next !== '' ? +r[s].next : null; });
+  if (next.opp !== null && !S.opp[next.opp].seen && S.opp.filter((x, i) => x.seen || i === inOpp).length >= 3) { toast('相手の選出は3匹までです。'); return; }
   const rec = ({ turn: r.turn, my_idx: r.meIdx, opp_name: o.name, my_move: myMove, opp_move: oppJa,
     order: (myMove && oppJa) ? r.order : '', my_kind: r.myKind, opp_kind: r.oppKind,
     me_start_hp: r.before.me_hp, opp_start_pct: r.before.opp_pct,
+    me_next: next.me, opp_next: next.opp === null ? '' : S.opp[next.opp].name,
     me_target: tm.idx, opp_target: to.mon.name, me_hp: tm.hp, opp_pct: to.hp, me_in: inMe, opp_in: inOpp === null ? '' : S.opp[inOpp].name,
     me_target_status: tm.status, me_target_boosts: tm.boosts, me_target_mega: tm.mega, opp_target_status: to.status, opp_target_boosts: to.boosts, opp_target_mega: to.mega,
     my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: r.myHits ? +r.myHits : null, opp_hits: r.oppHits ? +r.oppHits : null,
@@ -1453,14 +1521,23 @@ function confirmResult() {
       setHp(s, v.Y, v.end); Y.boosts = {}; Y.fresh = true;
       if (s === 'me') { bt.active = v.Y; bt.brought = bt.brought || []; if (!bt.brought.includes(v.Y)) bt.brought.push(v.Y); }
       else { Y.seen = true; bt.oppActive = v.Y; }
-      out.push((s === 'me' ? '自分' : '相手') + 'は' + monName(s, v.Y) + 'に交代');
+      out.push((s === 'me' ? '自分' : '相手') + 'は' + monName(s, v.Y) + 'に交代した');
     }
-    if (v.end <= 0) gone.push((s === 'me' ? '自分の' : '相手の') + monName(s, v.Y) + 'が倒れました。次に出たポケモンを「場のポケモン」で選んでください');
+    if (v.end <= 0) {
+      const n = next[s], who = (s === 'me' ? '自分の' : '相手の') + monName(s, v.Y) + 'が倒れ';
+      if (n === null) gone.push(who + 'ました。次に出たポケモンを「場のポケモン」で選んでください');
+      else {
+        const N = monOf(s, n); N.fresh = true; N.boosts = {};
+        if (s === 'me') { bt.active = n; bt.brought = bt.brought || []; if (!bt.brought.includes(n)) bt.brought.push(n); }
+        else { N.seen = true; bt.oppActive = n; }
+        out.push(who + 'たので、' + monName(s, n) + 'を出した');
+      }
+    }
   });
   R.res = null; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
   renderBattle(); touch(); runInfer();
-  toast(gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。' + (out.length ? out.join('、') + 'を反映しました。' : '') + '状態・ランクを直してから「推奨を出す」。');
-  if (gone.length) focusId(V.me.end <= 0 ? 'bMeAct' : 'bOppAct');
+  toast(gone.length ? gone.join('。') + '。' : 'ターン' + bt.turn + 'へ。' + (out.length ? out.join('。') + '（反映済み）。' : '') + '状態・ランクを直してから「推奨を出す」。');
+  if (gone.length) focusId(V.me.end <= 0 && next.me === null ? 'bMeAct' : 'bOppAct');
   else if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
 }
 
@@ -1516,8 +1593,8 @@ function renderLog() {
     const hpTxt = (a, unit) => a ? a[0] + ' → ' + a[1] + unit + '（' + (a[0] - a[1] >= 0 ? '−' : '＋') + Math.abs(a[0] - a[1]) + unit + '）' : '';
     const el = h('div', { class: 'lt' }, h('h3', {}, 'ターン' + t.turn, t.order ? h('span', { class: 'note', style: 'font-weight:400' }, '先に動いたのは ' + (t.order === 'me' ? '自分' : '相手')) : '',
       t.reco ? h('span', { class: 'note', style: 'font-weight:400' }, 'そのときの推奨: ' + t.reco.label + '（' + wp(t.reco.value) + '%）') : ''));
-    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + (t.crit[1] ? '（急所）' : '') + ' → 自分の' + (t.me_target_ja || t.me_ja) + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など', t.opp_in_ja ? '　／ ' + t.opp_in_ja + 'に交代' : ''));
-    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + (t.crit[0] ? '（急所）' : '') + ' → 相手の' + (t.opp_target_ja || t.opp_ja) + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など', t.me_in_ja ? '　／ ' + t.me_in_ja + 'に交代' : ''));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-opp' }, '相手 ' + t.opp_ja), '　', t.opp_move ? '「' + t.opp_move + '」' + (t.crit[1] ? '（急所）' : '') + ' → 自分の' + (t.me_target_ja || t.me_ja) + ' HP ' + hpTxt(t.me_hp, '') : '技なし・交代など', t.opp_in_ja ? '　／ ' + t.opp_in_ja + 'に交代' : '', t.me_next_ja ? '　／ 倒れて ' + t.me_next_ja + ' を出した' : ''));
+    el.append(h('div', { class: 'ln' }, h('b', { class: 'lg-me' }, '自分 ' + t.me_ja), '　', t.my_move ? '「' + t.my_move + '」' + (t.crit[0] ? '（急所）' : '') + ' → 相手の' + (t.opp_target_ja || t.opp_ja) + ' HP ' + hpTxt(t.opp_pct, '%') : '技なし・交代など', t.me_in_ja ? '　／ ' + t.me_in_ja + 'に交代' : '', t.opp_next_ja ? '　／ 倒れて ' + t.opp_next_ja + ' を出した' : ''));
     t.events.forEach((ev, i) => {
       const o = ev.only || {}, g = ev.grid;
       const why = [];
