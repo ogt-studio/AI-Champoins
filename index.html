@@ -476,7 +476,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 <body>
 <div class="top"><div class="in"><h1>Champions Tools</h1>
   <nav class="tabs"><button data-tab="calc" id="tab-calc">ダメージ計算</button><button data-tab="party" id="tab-party">パーティ構築</button><button data-tab="ai" id="tab-ai">AI相談</button><button data-tab="log" id="tab-log">対戦記録</button><button data-tab="assist" id="tab-assist">AI推奨</button></nav>
-  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/12 16:22</span></div></div>
+  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/12 16:32</span></div></div>
 <div class="view" id="v-calc" hidden>
 <div class="vbar"><span class="t">ダメージ計算</span><span class="sp"></span>
   <button id="apreset" title="左右の能力ポイントを全て0に">能力P 全て0</button>
@@ -647,7 +647,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 #v-log .blhide{display:none}
 </style>
 <style>#v-assist iframe{width:100%;border:0;display:block;background:transparent}</style>
-<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=5a12b073" title="AI推奨（選出・ターンの推奨）"></iframe></div>
+<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=c40f3116" title="AI推奨（選出・ターンの推奨）"></iframe></div>
 <script>
 (function(){
   var fr=document.getElementById('assistFrame');
@@ -1157,6 +1157,9 @@ window.PB={list(){const L=S.boxes.slice().sort((a,b)=>sortName(a).localeCompare(
   add(m){const n=normMon(Object.assign({},m,{id:uid(),ts:Date.now()}));if(!n)return null;S.boxes.push(n);refresh();return n.id;},
   addParty(name,ids){const p={id:uid(),name:String(name||'パーティ').slice(0,30),note:'',slots:Array.from({length:6},(_,i)=>ids[i]||null)};S.parties.push(p);S.cur=p.id;refresh();return p.id;},
   refresh,state(){return JSON.parse(JSON.stringify({parties:S.parties,cur:S.cur}))},
+  replace(boxes,parties){const n=normState({boxes:boxes,parties:parties});if(!n)return;S.boxes=n.boxes;S.parties=n.parties;
+    if(!S.parties.some(p=>p.id===S.cur&&p.slots.some(Boolean))){const f=S.parties.find(p=>p.slots.some(Boolean));if(f)S.cur=f.id;else if(!S.parties.some(p=>p.id===S.cur))S.cur=S.parties[0].id;}
+    if(S.editId&&!S.boxes.some(b=>b.id===S.editId))S.editId=null;refresh();},
   lib:{stats,defMult,offHits,speedOf,eff,itemName,TYPES,TYPE_JA,NAT,CH}};
 })();
 </script>
@@ -2092,6 +2095,9 @@ async function initShot(){
   };
 }
 window.BL={refresh(){renderParty();renderRevealed();},
+  /* 端末間の同期（tools/sync/ghsync.js）が使う */
+  list(){return JSON.parse(JSON.stringify(battles));},
+  replace(list){battles=JSON.parse(JSON.stringify(list||[]));store.set(LKEY,battles);renderHist();renderStats();},
   /* 推奨ツール（統合ページ）から、終わった試合の記録を受け取る。同じ id なら上書き（日付は元のまま） */
   async addBattle(b){
     if(!b||b.v!==1||!okId(b.id)||!b.opp||!Array.isArray(b.opp.team)||!b.me)throw new Error('記録の形式が違います');
@@ -2327,6 +2333,235 @@ document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',
 let t='calc';try{t=localStorage.getItem(KEY)||'calc'}catch(e){}
 showTab(t);
 })();
+</script>
+<script>
+/* 端末間の同期（統合版のページ用。D-061）。
+   大元は、利用者の非公開の GitHub リポジトリの sync.json。ボックス・パーティ・対戦記録を、どの端末からも読み書きする。
+   - 前回そろえた内容（base）を端末に覚えておき、「この端末での変更」と「ほかの端末での変更」を項目ごとに合わせる（3方向の統合）。
+   - アクセストークンは、利用者がこの画面に入れる。この端末のブラウザにだけ保存し、api.github.com 以外には送らない。
+   - リポジトリが公開のときは、同期しない（記録を公開しないため）。
+   統合の計算は画面に依存しない関数にしてある（tests/sync_merge.test.js）。 */
+(function (root) {
+'use strict';
+
+/* ---------------- 統合の計算 ---------------- */
+function canon(x) {       // 項目の順番に依らない文字列にする（比べるため）
+  if (Array.isArray(x)) return '[' + x.map(canon).join(',') + ']';
+  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}';
+  return JSON.stringify(x === undefined ? null : x);
+}
+const same = (a, b) => (a === undefined || b === undefined) ? a === b : canon(a) === canon(b);
+const byId = list => new Map((list || []).filter(x => x && x.id).map(x => [x.id, x]));
+const isBlankParty = p => p.name === 'パーティ1' && !p.note && !(p.slots || []).some(Boolean);
+
+function merge3(base, local, remote) {      // {id} を持つ項目の一覧の、3方向の統合
+  const B = byId(base), L = byId(local), R = byId(remote);
+  const ids = [...L.keys(), ...[...R.keys()].filter(k => !L.has(k))];
+  const out = [];
+  ids.forEach(id => {
+    const b = B.get(id), l = L.get(id), r = R.get(id);
+    let v;
+    if (same(l, r)) v = l;
+    else if (same(l, b)) v = r;          // ほかの端末だけが変えた（消した場合も含む）
+    else if (same(r, b)) v = l;          // この端末だけが変えた
+    else v = l !== undefined ? l : r;    // 両方が変えた: この端末を優先。消すより、直したほうを残す
+    if (v !== undefined) out.push(v);
+  });
+  return out;
+}
+
+/* 初めて同期する端末: 同じ中身の個体・パーティが別の id で入っていると二重になるので、ほかの端末の id に寄せる */
+function alignIds(local, remote) {
+  const monKey = m => canon([m.species, m.ability, m.item, m.nature, m.ap, m.moves, m.memo || '']);
+  const rBox = new Map();
+  (remote.boxes || []).forEach(m => { const k = monKey(m); if (!rBox.has(k)) rBox.set(k, []); rBox.get(k).push(m); });
+  const used = new Set((local.boxes || []).map(m => m.id)), idMap = {};
+  const boxes = (local.boxes || []).map(m => {
+    if ((remote.boxes || []).some(x => x.id === m.id)) return m;
+    const hit = (rBox.get(monKey(m)) || []).find(x => !used.has(x.id));
+    if (!hit) return m;
+    used.add(hit.id); idMap[m.id] = hit.id;
+    return hit;
+  });
+  const slots = p => (p.slots || []).map(s => s && (idMap[s] || s));
+  const pKey = p => canon([p.name, p.note || '', p.slots]);
+  const rParty = new Map((remote.parties || []).map(p => [pKey(p), p]));
+  const parties = (local.parties || []).map(p => {
+    const q = Object.assign({}, p, { slots: slots(p) });
+    if ((remote.parties || []).some(x => x.id === q.id)) return q;
+    return rParty.get(pKey(q)) || q;
+  });
+  const seen = new Set();
+  return { boxes, parties: parties.filter(p => !seen.has(p.id) && seen.add(p.id)), battles: local.battles || [] };
+}
+
+function mergeData(base, local, remote) {
+  local = { boxes: local.boxes || [], parties: (local.parties || []).filter(p => !isBlankParty(p)), battles: local.battles || [] };
+  if (!remote) return local;
+  // この端末のデータがまるごと無いのは、消したのではなく、ブラウザの保存が失われたとみなす（大元を消さない）
+  const lost = base && !local.boxes.length && !local.battles.length && ((base.boxes || []).length + (base.battles || []).length) > 1;
+  if (lost) base = null;
+  if (!base) local = alignIds(local, remote);
+  const out = { boxes: merge3(base && base.boxes, local.boxes, remote.boxes), parties: merge3(base && base.parties, local.parties, remote.parties),
+    battles: merge3(base && base.battles, local.battles, remote.battles) };
+  out.battles.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return out;
+}
+const sameData = (a, b) => ['boxes', 'parties', 'battles'].every(k => {
+  const x = byId(a[k]), y = byId(b[k]);
+  return x.size === y.size && [...x].every(([id, v]) => same(v, y.get(id)));
+});
+
+if (typeof module !== 'undefined' && module.exports) { module.exports = { canon, merge3, mergeData, sameData, alignIds, isBlankParty }; return; }
+
+/* ---------------- GitHub とのやり取り ---------------- */
+const CFG = 'champs-gh-sync', BASE = 'champs-gh-base', FILE = 'sync.json';
+const getJson = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+let cfg = getJson(CFG), busy = false, again = false, lastPull = 0, dirtyAt = 0, lastError = '';
+
+const b64enc = s => { const u = new TextEncoder().encode(s); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+async function gh(c, path, opt) {
+  const r = await fetch('https://api.github.com/repos/' + c.repo + path, Object.assign({ cache: 'no-store' }, opt, {
+    headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + c.token, 'X-GitHub-Api-Version': '2022-11-28' } }));
+  if (!r.ok) { const e = new Error('GitHub ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+const why = e => e.status === 401 ? 'トークンが正しくないか、期限が切れています' : e.status === 403 ? 'トークンに書き込みの権限がありません（Contents: Read and write）。または回数の上限です'
+  : e.status === 404 ? 'リポジトリが見えません（名前と、トークンで選んだリポジトリを確認してください）' : e.message === 'Failed to fetch' ? '通信できません' : e.message;
+async function checkRepo(c) {
+  const info = await gh(c, '');
+  if (!info.private) throw new Error('このリポジトリは公開されています。記録を置くと誰でも見られるので、非公開のリポジトリにしてください');
+  return info;
+}
+async function pull(c) {
+  let f;
+  try { f = await gh(c, '/contents/' + FILE); }
+  catch (e) { if (e.status !== 404) throw e; await checkRepo(c); return { data: null, sha: null }; }
+  const content = f.content ? f.content : (await gh(c, '/git/blobs/' + f.sha)).content;      // 1MBを超えると中身は別に取る
+  const data = JSON.parse(b64dec(content));                                                   // 読めなければ例外（上書きしない）
+  if (!data || data.v !== 1) throw new Error('大元のデータ（sync.json）の形が違います');
+  return { data, sha: f.sha };
+}
+const push = (c, data, sha) => gh(c, '/contents/' + FILE, { method: 'PUT', body: JSON.stringify(Object.assign(
+  { message: '同期 ' + new Date().toISOString(), content: b64enc(JSON.stringify(Object.assign({ v: 1, updated: new Date().toISOString() }, data))) }, sha ? { sha } : {})) });
+
+/* ---------------- この端末のデータ ---------------- */
+const readLocal = () => ({ boxes: root.PB.list(), parties: root.PB.state().parties, battles: root.BL.list() });
+function writeLocal(d, first) {
+  const st = root.PB.state();
+  const blank = first && d.parties.length ? [] : st.parties.filter(isBlankParty);      // 作ったばかりの空のパーティは残す
+  root.PB.replace(d.boxes, d.parties.concat(blank));
+  root.BL.replace(d.battles);
+  if (!document.getElementById('v-assist').hidden && root.assistActivate) root.assistActivate();
+}
+
+async function syncOnce() {
+  if (!cfg || !root.PB || !root.BL) return;
+  if (busy) { again = true; return; }
+  busy = true; show('同期中…');
+  try {
+    const c = cfg;
+    for (let attempt = 0; ; attempt++) {
+      const remote = await pull(c);
+      if (c !== cfg) return;
+      const saved = getJson(BASE), base = saved && saved.repo === c.repo ? saved.data : null;
+      const local = readLocal(), merged = mergeData(base, local, remote.data);
+      const mine = Object.assign({}, local, { parties: local.parties.filter(p => !isBlankParty(p)) });
+      if (!sameData(merged, mine)) {
+        try { localStorage.setItem(BASE + '_bak', JSON.stringify({ at: Date.now(), data: local })); } catch (e) { /* 控えは無くても続ける */ }
+        writeLocal(merged, !base);
+      }
+      const now = readLocal(); now.parties = now.parties.filter(p => !isBlankParty(p));      // 画面側で整えた形を、大元にする
+      if (!remote.data || !sameData(now, remote.data)) {
+        try { await push(c, now, remote.sha); }
+        catch (e) { if ((e.status === 409 || e.status === 422) && attempt < 3) continue; throw e; }     // ほかの端末が先に書いた
+      }
+      localStorage.setItem(BASE, JSON.stringify({ repo: c.repo, data: now }));
+      break;
+    }
+    lastError = ''; lastPull = Date.now(); dirtyAt = 0;
+    const d = new Date(); show('同期済み ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
+  } catch (e) { lastError = why(e); lastPull = Date.now(); show('同期できません: ' + lastError, true); }
+  finally { busy = false; if (again) { again = false; setTimeout(syncOnce, 500); } }
+}
+
+function changedLocally() {
+  const saved = getJson(BASE); if (!saved) return true;
+  const l = readLocal(); l.parties = l.parties.filter(p => !isBlankParty(p));
+  return !sameData(l, saved.data);
+}
+
+/* ---------------- 画面 ---------------- */
+let btn, note, dlg;
+function show(text, bad) {
+  const short = !cfg ? '☁ 同期を設定' : bad ? '☁ 同期エラー' : '☁ ' + text;
+  if (btn) { btn.textContent = short; btn.style.color = bad ? '#ff8d8d' : ''; }
+  if (note) { note.textContent = text; note.style.color = bad ? '#ff8d8d' : ''; }
+  const s = document.getElementById('syncSt'); if (s && cfg) s.textContent = text;
+  const n = document.getElementById('bl-syncNote');
+  if (n && cfg) n.textContent = '記録は、非公開のGitHubリポジトリ（' + cfg.repo + '）を大元にして、この端末とほかの端末でそろえます。' + (bad ? '　' + text : '');
+}
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function openDialog() {
+  if (dlg) dlg.remove();
+  const owner = /\.github\.io$/.test(location.hostname) ? location.hostname.split('.')[0] : '';
+  const repo = el('input', { type: 'text', value: cfg ? cfg.repo : (owner ? owner + '/battle_log' : ''), placeholder: 'ユーザー名/battle_log', autocomplete: 'off', spellcheck: false });
+  const token = el('input', { type: 'password', placeholder: cfg ? '（設定済み。変えるときだけ入れる）' : 'github_pat_…', autocomplete: 'off', spellcheck: false });
+  note = el('div', { className: 'gs-note' });
+  note.textContent = cfg ? (lastError ? '同期できません: ' + lastError : '接続しています。') : '';
+  const connect = async () => {
+    const c = { repo: repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''), token: token.value.trim() || (cfg && cfg.token) || '' };
+    if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo)) { show('リポジトリは「ユーザー名/battle_log」の形で入れてください', true); return; }
+    if (!c.token) { show('アクセストークンを入れてください', true); return; }
+    show('確認中…');
+    try { await checkRepo(c); } catch (e) { note.textContent = why(e); note.style.color = '#ff8d8d'; return; }
+    cfg = c; localStorage.setItem(CFG, JSON.stringify(c)); token.value = '';
+    await syncOnce();
+    note.textContent = lastError ? '同期できません: ' + lastError : '接続して同期しました。ボックス ' + root.PB.list().length + '体・対戦記録 ' + root.BL.list().length + '件。';
+  };
+  const b = (label, fn) => el('button', { type: 'button', className: 'gs-btn', textContent: label, onclick: fn });
+  const steps = el('ol', {},
+    el('li', {}, el('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener', textContent: 'GitHubのトークン作成ページ' }), ' を開く'),
+    el('li', { textContent: 'Token name は自由。Expiration（期限）を選ぶ' }),
+    el('li', { textContent: 'Repository access は「Only select repositories」→ battle_log だけを選ぶ' }),
+    el('li', { textContent: 'Permissions の「Contents」を「Read and write」にする' }),
+    el('li', { textContent: '作ったトークン（github_pat_…）を、下の欄に貼って「接続する」' }));
+  dlg = el('dialog', { className: 'gs-dlg' }, el('h3', { textContent: '端末間の同期（非公開のGitHubリポジトリ）' }),
+    el('p', { textContent: 'ボックス・パーティ・対戦記録を、どの端末でも同じにします。端末ごとに1回、設定してください。トークンはこの端末のブラウザにだけ保存し、GitHub以外には送りません。端末をなくしたら、GitHubでトークンを消してください。' }),
+    el('details', { open: !cfg }, el('summary', { textContent: 'トークンの作り方' }), steps),
+    el('label', {}, 'リポジトリ', repo), el('label', {}, 'アクセストークン', token), note,
+    el('div', { className: 'gs-row' }, b('接続する', connect), cfg ? b('今すぐ同期', async () => { await syncOnce(); note.textContent = lastError ? '同期できません: ' + lastError : '同期しました。'; }) : '',
+      cfg ? b('この端末の同期をやめる', () => { cfg = null; localStorage.removeItem(CFG); localStorage.removeItem(BASE); show('同期していません'); dlg.close(); }) : '',
+      b('閉じる', () => dlg.close())));
+  document.body.append(dlg); dlg.showModal();
+}
+
+function start() {
+  document.head.append(el('style', { textContent: '.gs-top{margin-left:auto;font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--line,#444);background:transparent;color:inherit;cursor:pointer;white-space:nowrap}@media (max-width:700px){.top .in{flex-wrap:wrap}.top .in nav.tabs{flex:1 0 100%}.gs-top{margin:2px 8px 6px auto;font-size:11px;padding:2px 10px}}' +
+    '.gs-dlg{max-width:520px;width:calc(100% - 32px);border:1px solid var(--line,#444);border-radius:12px;background:var(--card,#1d212a);color:var(--ink,#eee);padding:16px;font-size:14px;line-height:1.6}.gs-dlg::backdrop{background:rgba(0,0,0,.55)}' +
+    '.gs-dlg h3{margin:0 0 8px}.gs-dlg label{display:block;margin:8px 0 0}.gs-dlg input{display:block;width:100%;box-sizing:border-box;font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit}' +
+    '.gs-dlg ol{padding-left:20px;margin:6px 0}.gs-dlg a{color:#8fb4ff}.gs-note{margin-top:8px;min-height:1.6em}.gs-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gs-btn{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit;cursor:pointer}' }));
+  btn = el('button', { type: 'button', className: 'gs-top', onclick: openDialog });
+  (document.querySelector('.top .in') || document.body).append(btn);       // 画面上の見出しの行（スマホではタブの下の行）
+  const now = document.getElementById('syncNow');       // パーティ構築の「今すぐ同期」は、こちらの同期につなぐ
+  if (now) { const n = now.cloneNode(true); now.replaceWith(n); n.addEventListener('click', () => cfg ? syncOnce() : openDialog()); }
+  show(cfg ? '同期中…' : '同期していません');
+  const st = document.getElementById('syncSt'); if (st && !cfg) st.textContent = '同期：右上の「☁ 同期を設定」から設定できます';
+  if (cfg) syncOnce();
+  setInterval(() => {
+    if (!cfg || busy || document.hidden) return;
+    const t = Date.now();
+    if (changedLocally()) { if (!dirtyAt) dirtyAt = t; else if (t - dirtyAt > 2500 && t - lastPull > (lastError ? 60000 : 3000)) syncOnce(); }
+    else { dirtyAt = 0; if (t - lastPull > 60000) syncOnce(); }
+  }, 1500);
+  const back = () => { if (cfg && !document.hidden && Date.now() - lastPull > 5000) syncOnce(); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
+  window.champsSync = { now: syncOnce, open: openDialog };
+}
+if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 </body>
 </html>
