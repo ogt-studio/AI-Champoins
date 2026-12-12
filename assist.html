@@ -391,9 +391,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=2dfc2566', location.href).href;
+    const url = new URL('bundle.json?v=dae4994b', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=2dfc2566');
+      const w = new Worker('pyworker.js?v=dae4994b');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -1624,10 +1624,10 @@ function renderResult() {
       h('span', { class: 'note' + (f.needOrder && !r.order ? ' wrn' : '') }, f.needOrder ? '交代技があるので、順番で当たる相手が変わります。必ず選んでください。' : '同じ優先度の技どうしなら、相手の素早さの手がかりになります。')),
     h('div', { class: 'rgrid' },
       h('div', { class: 'rside rs-me' }, h('h3', {}, '自分: ' + m.species_ja), myRow, hitRow('me'), recoilRow('me'), inRow('me'), hpRows('me')),
-      h('div', { class: 'rside rs-opp' }, h('h3', {}, '相手: ' + o.name), oppRow, chipRow, hitRow('opp'), recoilRow('opp'), inRow('opp'), hpRows('opp'))),
+      h('div', { class: 'rside rs-opp' }, h('h3', {}, '相手: ' + o.name), oppRow, oppMegaRow(r, o), chipRow, hitRow('opp'), recoilRow('opp'), inRow('opp'), hpRows('opp'))),
     dtl('rdet', '詳細（急所・メガシンカ・ダメージが分からないとき）', h('div', { class: 'bx' },
       chk('自分の技が急所に当たった', 'myCrit'), chk('相手の技が急所に当たった', 'oppCrit'),
-      m.mega_name && !m.mega_done ? chk('自分がこのターンにメガシンカした', 'megaMe') : '', !o.mega_done ? chk('相手がこのターンにメガシンカした', 'megaOpp') : '',
+      m.mega_name && !m.mega_done ? chk('自分がこのターンにメガシンカした', 'megaMe') : '', !o.mega_done && !megaForms(o.name) ? chk('相手がこのターンにメガシンカした', 'megaOpp') : '',
       chk('自分が受けたダメージは、正しく分からない（推定に使わない）', 'skipMe'),
       chk('相手に与えたダメージは、正しく分からない（推定に使わない）', 'skipOpp')), false),
     h('div', { class: 'rbtn' },
@@ -1635,6 +1635,14 @@ function renderResult() {
       h('button', { class: 'btn', type: 'button', onclick: closeResult }, 'やめる'),
       h('button', { class: 'btn', type: 'button', title: '何も記録せずに、ターン数だけ進めます', onclick: () => { closeResult(); nextTurn(); } }, '結果を入れずに次のターンへ'),
       h('span', { class: 'note' }, '確定すると、HP・交代・見えた技・メガシンカを左の入力に反映し、ターンを進めます。')));
+}
+function oppMegaRow(r, o) {                 // 形が2つ以上ある相手は、このターンのメガシンカをここで選ぶ
+  const forms = megaForms(o.name);
+  if (!forms || o.mega_done) return '';
+  return h('div', { class: 'rrow' }, h('span', { class: 'rklab' }, 'メガシンカ'),
+    h('select', { id: 'rOppMega', onchange: e => { const v = e.target.value; r.megaStone = v === '' ? '' : forms[+v].stone; r.megaOpp = v !== ''; renderResult(); } },
+      h('option', { value: '', selected: !r.megaStone }, 'このターンはしていない'),
+      forms.map((f, i) => h('option', { value: i, selected: r.megaStone === f.stone }, f.ja + ' になった'))));
 }
 function confirmResult() {
   const r = R.res; if (!r) return;
@@ -1707,7 +1715,7 @@ function confirmResult() {
   bt.history = (bt.history || []).concat([rec]).slice(-40);
   // 左の入力に反映
   if (r.megaMe) m.mega_done = true;
-  if (r.megaOpp) o.mega_done = true;
+  if (r.megaOpp) { o.mega_done = true; if (r.megaStone) { o.item = r.megaStone; o.item_gone = false; } }
   if (oppJa && !o.moves.some(x => nk(x) === nk(oppJa))) {
     const names = o.moves.filter(x => x.trim());
     if (names.length < 4) o.moves = padMoves(names.concat([oppJa])); else toast('相手の見えた技が4つあるので、「' + oppJa + '」は見えた技に足していません（型の推定には使います）。');
@@ -1982,8 +1990,9 @@ function renderBOpp() {
     box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel)), h('div', { class: 'note', style: 'margin-top:6px' }, '場に出ている相手を選ぶと、HP・状態・見えた技を入れられます。'));
   } else {
     const bar = barEl(o.hp_pct / 100);
+    const forms = megaForms(o.name);
     box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel), f2('HP（%）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, oppHpInput(o, bar, 'bOppHp'), h('span', { class: 'mute' }, '%'))),
-      f2('状態', statusSel(o, bChanged))), bar, boostEditor(o, bChanged), volEditor('opp', bt.oppActive, renderBOpp), sinceRow('opp', bt.oppActive, renderBOpp), movesEditor(o));
+      f2('状態', statusSel(o, bChanged)), forms ? f2('メガシンカ', oppFormSel(o, forms)) : ''), bar, boostEditor(o, bChanged), volEditor('opp', bt.oppActive, renderBOpp), sinceRow('opp', bt.oppActive, renderBOpp), movesEditor(o));
     const L = key => () => (R.meta ? R.meta[key] : []);
     const itEl = h('input', { type: 'text', placeholder: '分かれば', value: o.item || '', autocomplete: 'off', oninput: e => { o.item = e.target.value; bChanged(); } });
     const abEl = h('input', { type: 'text', placeholder: '分かれば', value: o.ability || '', autocomplete: 'off', oninput: e => { o.ability = e.target.value; bChanged(); } });
@@ -1993,7 +2002,7 @@ function renderBOpp() {
     box.append(dtl(null, '詳細' + (parts.length ? '（' + parts.join('・') + '）' : '（持ち物・特性・メガ）'), h('div', { class: 'bx' },
       f2('持ち物', itAc, 'div'), f2('特性', abAc, 'div'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.item_gone, onchange: e => { o.item_gone = e.target.checked; renderBOpp(); bChanged(); } }), '持ち物を使った・落とされた'),
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.mega_done, onchange: e => { o.mega_done = e.target.checked; renderBOpp(); bChanged(); } }), 'メガシンカした'),
+      forms ? '' : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.mega_done, onchange: e => { o.mega_done = e.target.checked; renderBOpp(); bChanged(); } }), 'メガシンカした'),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o.fresh, onchange: e => { o.fresh = e.target.checked; bChanged(); } }), '場に出たばかり')), false, 'cond bdet'));
   }
   const others = named.filter(([x, i]) => x.seen && i !== bt.oppActive);
@@ -2002,6 +2011,19 @@ function renderBOpp() {
     return h('div', { class: 'brw' + (x.hp_pct <= 0 ? ' down' : '') }, h('span', { class: 'bn' }, x.name), oppHpInput(x, bb, null), h('span', { class: 'mute' }, '%'), statusSel(x, bChanged),
       h('button', { class: 'mini', type: 'button', title: '見えた扱いを取り消す', onclick: () => { x.seen = false; x.fresh = false; renderBOpp(); bChanged(); } }, '出ていない'));
   })));
+}
+/* ---- メガの形が2つ以上あるポケモン（ガブリアス・ルカリオ等）は、形を選ぶ。形はメガストーン（持ち物）で決まる */
+const megaForms = name => ((R.meta && R.meta.megas) || {})[(name || '').trim()] || null;
+function setOppForm(o, forms, v) {          // v = '' はメガシンカしていない
+  if (v === '') { o.mega_done = false; if (forms.some(f => f.stone === o.item)) o.item = ''; }
+  else { o.mega_done = true; o.item = forms[+v].stone; o.item_gone = false; }
+}
+function oppFormSel(o, forms) {
+  const k = forms.findIndex(f => f.stone === (o.item || '').trim());
+  return h('select', { id: 'bOppMega', onchange: e => { if (e.target.value === '?') return; setOppForm(o, forms, e.target.value); renderBOpp(); bChanged(); } },
+    h('option', { value: '', selected: !o.mega_done }, 'していない'),
+    forms.map((f, i) => h('option', { value: i, selected: !!o.mega_done && i === k }, f.ja)),
+    o.mega_done && k < 0 ? h('option', { value: '?', selected: true }, 'した（形を選ぶ）') : '');
 }
 function renderBattle() { renderBTop(); renderBField(); renderBMe(); renderBOpp(); renderResult(); renderInfer(); renderLog(); renderTurnOut(); }
 
