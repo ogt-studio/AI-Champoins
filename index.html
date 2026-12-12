@@ -660,6 +660,21 @@ button.pri:hover{opacity:.9;background:var(--acc)}
   };
   window.addEventListener('resize',fit);
 })();
+/* 別の場所（アーティファクト版）からの移行: リンクの #import=… に、ボックスとパーティ（「全データ(JSON)」と同じ形）が入っている */
+window.addEventListener('load',function(){
+  var h=location.hash;if(h.indexOf('#import=')!==0)return;
+  var data;try{var b=h.slice(8).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';data=JSON.parse(decodeURIComponent(escape(atob(b))));}catch(e){return;}
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!data||!Array.isArray(data.boxes)||!window.PB)return;
+  var bar=document.createElement('div');bar.style.cssText='position:sticky;top:0;z-index:50;background:#1f3b2e;color:#e8f5ee;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px';
+  var t=document.createElement('span');t.textContent='移行用のデータが届いています（'+data.boxes.length+'体・'+(data.parties||[]).length+'パーティ）。';bar.append(t);
+  function btn(label,fn){var x=document.createElement('button');x.textContent=label;x.style.cssText='padding:6px 12px;border-radius:8px;border:1px solid #6fbf9a;background:#2b5a44;color:#fff;font:inherit';x.onclick=fn;bar.append(x);}
+  function run(replace){var io=document.getElementById('ioText');io.value=JSON.stringify({v:1,boxes:data.boxes,parties:data.parties||[]});var before=window.PB.list().length;
+    if(replace){var r=document.getElementById('imRep');r.click();r.click();}else document.getElementById('imAdd').click();
+    t.textContent='取り込みました（ボックス '+before+' → '+window.PB.list().length+'体）。パーティ構築タブで確認してください。';bar.querySelectorAll('button').forEach(function(x){x.remove();});btn('パーティ構築を開く',function(){window.showTab('party');bar.remove();});}
+  btn('追加で取り込む',function(){run(false);});btn('いまの内容を置き換える',function(){run(true);});btn('やめる',function(){bar.remove();});
+  document.body.prepend(bar);
+});
 </script>
 <div class="view" id="v-log" hidden>
 <div class="vbar"><span class="t">対戦記録</span><span class="s">試合のあとに1〜2分で。自分のパーティは「パーティ構築」の登録を使います</span></div>
@@ -671,6 +686,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
       <select id="bl-party"></select>
       <div class="blmute" id="bl-partyInfo" style="margin-top:6px"></div>
       <div style="margin-top:8px"><button class="blb" id="bl-exTeam" type="button">この構築をエンジン用JSONで書き出す</button> <span class="blmute" id="bl-exTeamMsg"></span></div>
+      <div style="margin-top:8px" id="bl-migRow" hidden><button class="blb" id="bl-migrate" type="button">統合版（スマホ可）へ、ボックスとパーティを移す</button> <span class="blmute" id="bl-migMsg"></span></div>
     </section>
     <section class="blc">
       <h2>1. 相手の6匹（選出画面で見えたもの）</h2>
@@ -1967,6 +1983,13 @@ function assistPayload(){
   return p;
 }
 const b64u=s=>btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+/* 統合版（GitHub Pages。scripts/publish_web.py）へ、ボックスとパーティを1タップで移す。リンクの # 以降に入れる（# 以降はサーバーに送られない） */
+$('#bl-migrate').onclick=()=>{const msg=$('#bl-migMsg'),P=window.PB;msg.replaceChildren();
+  if(!P){msg.textContent='パーティ構築のデータを読めません。';return;}
+  const st=P.state(),data={v:1,boxes:P.list(),parties:st.parties};
+  if(!data.boxes.length){msg.textContent='パーティ構築に登録された個体がありません。';return;}
+  const a=document.createElement('a');a.href='https://ogt-studio.github.io/AI-Champoins/#import='+b64u(JSON.stringify(data));a.target='_blank';a.rel='noopener';
+  a.textContent='▶ 統合版を開いて取り込む（'+data.boxes.length+'体・'+data.parties.length+'パーティ）';msg.append(a);};
 async function copyText(text,msg,done,fail){
   try{await navigator.clipboard.writeText(text);msg.textContent=done;}
   catch(e){const box=$('#bl-pasteBox');box.value=text;msg.textContent=fail;}
