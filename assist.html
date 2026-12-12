@@ -391,9 +391,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=f142c2ec', location.href).href;
+    const url = new URL('bundle.json?v=2dfc2566', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=f142c2ec');
+      const w = new Worker('pyworker.js?v=2dfc2566');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -2087,7 +2087,7 @@ function renderTurnOut() {
     const t = h('table', { class: 'acts' });
     t.append(h('thead', {}, h('tr', {}, h('th', {}, '行動'), h('th', {}, '推定勝率（±は誤差の目安）'), h('th', {}, '相手の主な反応（見込み → 勝率）'), h('th', {}, '最も悪い反応'))));
     t.append(h('tbody', {}, res.rows.map((r, k) => h('tr', { style: k === 0 ? 'background:var(--soft)' : '' },
-      h('td', {}, h('b', {}, r.label), k === 0 ? h('span', { class: 'tag seen' }, '推奨') : '',
+      h('td', {}, h('b', {}, r.label), k === 0 ? h('span', { class: 'tag seen' }, '推奨') : '', r.no_effect ? h('span', { class: 'tag est' }, '今の相手に効かない') : '',
         (r.pivot_targets || []).length ? h('div', { class: 'note' }, '交代先の候補: ', r.pivot_targets.map((t, i) => h('span', { class: 'chip' + (i === 0 ? ' best' : '') }, t.label.replace('に交代', '') + ' ' + wp(t.value) + '%'))) : ''),
       h('td', {}, winCell(r.value, r.se), h('div', { class: 'note' }, '最善とした世界 ' + r.best_in + '/' + res.n_worlds)),
       h('td', {}, r.top_replies.slice(0, 2).map(x => h('div', {}, x.label + '（' + wp(x.p) + '%）→ ' + wp(x.value) + '%'))),
