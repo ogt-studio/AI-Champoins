@@ -2091,7 +2091,13 @@ async function initShot(){
     finally{$('#bl-shotBtn').disabled=false;}
   };
 }
-window.BL={refresh(){renderParty();renderRevealed();}};
+window.BL={refresh(){renderParty();renderRevealed();},
+  /* 推奨ツール（統合ページ）から、終わった試合の記録を受け取る。同じ id なら上書き（日付は元のまま） */
+  async addBattle(b){
+    if(!b||b.v!==1||!okId(b.id)||!b.opp||!Array.isArray(b.opp.team)||!b.me)throw new Error('記録の形式が違います');
+    const i=battles.findIndex(x=>x.id===b.id);if(i>=0){b.date=battles[i].date;battles[i]=b;}else battles.push(b);
+    if(!store.set(LKEY,battles))throw new Error('ブラウザの保存領域が使えません');
+    await cloudPut(b);renderHist();renderStats();return battles.length;}};
 renderParty();renderHist();renderStats();setSyncNote();initSync();initShot();
 })();
 
