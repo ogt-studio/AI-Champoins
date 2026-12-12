@@ -131,6 +131,11 @@ details.dd[open]>summary{border-color:var(--accent)}
 .bh{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
 .bh h2{margin:0}
 .brow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.why{margin:8px 0;border-color:var(--accent)}
+.whyh{font-size:15px;margin-bottom:4px;cursor:pointer}
+.whys{margin:6px 0}
+.whyt{font-weight:700;color:var(--mute)}
+.why ul{margin:2px 0}
 .faint{border:2px solid var(--warn);background:var(--sel);border-radius:10px;padding:8px 12px;margin:6px 0;display:grid;gap:6px;justify-items:start}
 .bench{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 .bhd{font-size:12px;color:var(--mute);margin-bottom:2px}
@@ -391,9 +396,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=dae4994b', location.href).href;
+    const url = new URL('bundle.json?v=e89f89e7', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=dae4994b');
+      const w = new Worker('pyworker.js?v=e89f89e7');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -2079,6 +2084,16 @@ function confirmDmgTable(rows) {
     r.status_move ? h('td', { colspan: 2, class: 'mute' }, '変化技') : r.error ? h('td', { colspan: 2, class: 'wrn' }, r.error) : [h('td', {}, pct(r) + '（' + num(r) + '）', r.recoil ? h('div', { class: 'note' }, r.recoil) : ''), h('td', {}, koEl(r.ko))]))));
   return h('div', { class: 'scroll' }, t);
 }
+/* ---- 推奨した行動の理由（計算の結果から組み立てた文） */
+let whyOpen = localStorage.getItem('champs-why-open') !== '0';          // 閉じた状態は覚えておく（対戦中は閉じて、あとで読める）
+function whyBox(w) {
+  const box = h('details', { class: 'box why', id: 'bWhy', ontoggle: e => { whyOpen = e.target.open; localStorage.setItem('champs-why-open', whyOpen ? '1' : '0'); } },
+    h('summary', { class: 'whyh' }, h('b', {}, '「' + w.label + '」を勧める理由'), h('span', { class: 'note' }, '（押すと開閉）')),
+    w.sections.map(s => h('div', { class: 'whys' }, h('div', { class: 'whyt' }, s.title), h('ul', { class: 'rs' }, s.lines.map(l => h('li', {}, l))))),
+    h('div', { class: 'note' }, w.note));
+  box.open = whyOpen;
+  return box;
+}
 function renderTurnOut() {
   const out = $('#bOut'); out.replaceChildren();
   const T = R.turn, stale = !!(T && R.turnStale);
@@ -2104,6 +2119,7 @@ function renderTurnOut() {
     out.append(h('div', { class: 'hero' }, h('span', { class: 'act' }, rc.label), h('span', {}, '推定勝率 ', h('span', { class: 'wr' }, wp(rc.value) + '%')),
       rc.close ? h('span', { class: 'wrn' }, '次点と差が小さい') : ''));
     const pt = (res.rows[0] && res.rows[0].pivot_targets) || [];
+    if (res.why) out.append(whyBox(res.why));
     if (pt.length) out.append(h('div', { style: 'margin:4px 0' }, h('b', {}, '交代先のおすすめ: '), pt.map((t, i) => h('span', { class: 'chip' + (i === 0 ? ' best' : '') }, t.label.replace('に交代', '') + ' ' + wp(t.value) + '%')), h('span', { class: 'note' }, '（この技を使ったあとに出す場合の推定勝率）')));
     if (rc.reasons.length) out.append(h('ul', { class: 'rs' }, rc.reasons.map(r => h('li', {}, r))));
     const t = h('table', { class: 'acts' });
@@ -2157,6 +2173,7 @@ function renderReplaceOut(out, T) {
     if (res.error) out.append(h('div', { class: 'err' }, '× ' + res.error));
     out.append(h('div', { class: 'hero' }, h('span', { class: 'act' }, rc.label), h('span', {}, '推定勝率 ', h('span', { class: 'wr' }, wp(rc.value) + '%')),
       rc.close ? h('span', { class: 'wrn' }, '次点と差が小さい') : ''));
+    if (res.why) out.append(whyBox(res.why));
     if (rc.reasons.length) out.append(h('ul', { class: 'rs' }, rc.reasons.map(x => h('li', {}, x))));
     const t = h('table', { class: 'acts' });
     t.append(h('thead', {}, h('tr', {}, h('th', {}, '出すポケモン'), h('th', {}, '推定勝率（±は誤差の目安）'), h('th', {}, '出した後の最初の行動'), h('th', {}, ''))));
