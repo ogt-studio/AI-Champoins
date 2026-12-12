@@ -398,9 +398,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=c21a7266', location.href).href;
+    const url = new URL('bundle.json?v=6bf3be55', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=c21a7266');
+      const w = new Worker('pyworker.js?v=6bf3be55');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
