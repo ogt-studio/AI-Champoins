@@ -149,6 +149,21 @@ details.dd[open]>summary{border-color:var(--accent)}
 .rkchip.dn{border-color:var(--bad);color:var(--bad);font-weight:700}
 .rkchip:hover{background:var(--soft)}
 select.rkadd{font-size:13px;padding:2px 6px}
+.ranks{margin-top:8px;font-size:13px}
+.rkhead{display:flex;gap:8px;align-items:center}
+.ranks button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;font:inherit;font-size:13px;cursor:pointer;touch-action:manipulation}
+.ranks button:hover{background:var(--soft)}
+.rktgl{padding:2px 10px}
+.ranks .rktgl.on{border-color:var(--accent);color:var(--accent);background:var(--sel)}
+.rkrows{display:flex;flex-wrap:wrap;gap:4px 16px}
+.rkrows:not(:empty){margin-top:5px}
+.rkrow{display:flex;gap:4px;align-items:center}
+.rkrow .n{width:6.5em;color:var(--mute);font-size:12px;white-space:nowrap}
+.rkrow button{width:36px;height:30px;padding:0}
+.rkrow button.bv{width:52px;font-weight:700}
+.rkrow button.bv.up{border-color:var(--good);color:var(--good)}
+.rkrow button.bv.dn{border-color:var(--bad);color:var(--bad)}
+@media (max-width:600px){.rkrow button{width:46px;height:38px;font-size:16px}.rkrow button.bv{width:58px}}
 .mvs{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:8px}
 .mvs .grow{flex:1 1 150px;min-width:130px}
 .mvs .grow input{width:100%}
@@ -396,9 +411,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=e89f89e7', location.href).href;
+    const url = new URL('bundle.json?v=5c983c00', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=e89f89e7');
+      const w = new Worker('pyworker.js?v=5c983c00');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -968,25 +983,34 @@ function dtl(key, summary, kids, defOpen, cls) {
 }
 function bChanged() { touch(); if (R.turn) { R.turnStale = true; $('#bStale').hidden = false; $('#bResWrap').classList.add('isstale'); } }
 
-/* ---- ランク: 0以外のものだけチップで出し、変えるときは1つのプルダウン（能力×±6）から選ぶ */
-function boostEditor(o, onChange) {
-  const box = h('div', { class: 'rk' });
-  const draw = (refocus) => {
-    box.replaceChildren(); o.boosts = o.boosts || {};
-    box.append(h('span', { class: 'rklab' }, 'ランク'));
-    const act = BOOST.filter(([k]) => o.boosts[k]);
-    if (!act.length) box.append(h('span', { class: 'mute' }, '変化なし'));
-    act.forEach(([k, n]) => box.append(h('button', { type: 'button', class: 'rkchip ' + (o.boosts[k] > 0 ? 'up' : 'dn'), title: '押すと0に戻す',
-      onclick: () => { delete o.boosts[k]; draw(true); onChange(); } }, n + sgn(o.boosts[k]) + ' ×')));
-    const add = h('select', { class: 'rkadd', 'aria-label': 'ランクの変化を入れる', onchange: e => {
-      const [k, v] = e.target.value.split(':'); if (!k) return;
-      o.boosts[k] = +v; draw(true); onChange(); } },
-      h('option', { value: '' }, '＋変える…'),
-      BOOST.map(([k, n]) => h('optgroup', { label: n }, [6, 5, 4, 3, 2, 1, -1, -2, -3, -4, -5, -6].map(v => h('option', { value: k + ':' + v }, n + ' ' + sgn(v))))));
-    box.append(add);
-    if (refocus) add.focus();
+/* ---- ランク: ダメージ計算と同じ −／値／＋。閉じている間は、変化している能力の行だけを出す（値を押すと0に戻る） */
+const RANK_LETTER = { atk: 'A', def: 'B', spa: 'C', spd: 'D', spe: 'S' };
+function boostEditor(o, onChange, side) {
+  const box = h('div', { class: 'ranks', id: side === 'me' ? 'bMeRank' : 'bOppRank' });
+  const draw = focus => {
+    o.boosts = o.boosts || {};
+    const open = !!(R.rankOpen || {})[side];
+    const rows = BOOST.filter(([k]) => open || o.boosts[k]);
+    box.replaceChildren(h('div', { class: 'rkhead' }, h('span', { class: 'rklab' }, 'ランク'),
+      h('button', { type: 'button', class: 'rktgl' + (open ? ' on' : ''), 'aria-expanded': String(open), 'data-f': 'tgl',
+        onclick: () => { (R.rankOpen = R.rankOpen || {})[side] = !open; draw('tgl'); } }, 'ランク補正'),
+      rows.length || open ? '' : h('span', { class: 'mute' }, '変化なし')),
+      h('div', { class: 'rkrows' }, rows.map(([k, n]) => {
+        const v = o.boosts[k] || 0;
+        const set = (next, f) => {
+          next = Math.max(-6, Math.min(6, next));
+          if (next === v) return;
+          if (next) o.boosts[k] = next; else delete o.boosts[k];
+          draw(f); onChange();
+        };
+        return h('div', { class: 'rkrow' }, h('span', { class: 'n' }, RANK_LETTER[k] + ' ' + n),
+          h('button', { type: 'button', 'data-f': k + '-', 'aria-label': n + 'のランクを下げる', onclick: () => set(v - 1, k + '-') }, '−'),
+          h('button', { type: 'button', class: 'bv' + (v > 0 ? ' up' : v < 0 ? ' dn' : ''), 'data-f': k + '0', title: '押すと0に戻す', 'aria-label': n + 'のランク ' + sgn(v), onclick: () => set(0, k + '0') }, sgn(v)),
+          h('button', { type: 'button', 'data-f': k + '+', 'aria-label': n + 'のランクを上げる', onclick: () => set(v + 1, k + '+') }, '＋'));
+      })));
+    if (focus) { const el = box.querySelector('[data-f="' + focus + '"]'); if (el) el.focus({ preventScroll: true }); }
   };
-  draw(false); return box;
+  draw(); return box;
 }
 
 /* ---- 場の状態（上の1行）。S.field を直す */
@@ -1919,7 +1943,7 @@ function renderBMe() {
   box.append(h('div', { class: 'brow' },
     f2('場のポケモン', actSel),
     f2('HP（実数）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, meHpInput(m, bar, 'bMeHp'), h('span', { class: 'mute' }, '/ ' + mx))),
-    f2('状態', statusSel(m, bChanged))), bar, boostEditor(m, bChanged), volEditor('me', bt.active, renderBMe), sinceRow('me', bt.active, renderBMe));
+    f2('状態', statusSel(m, bChanged))), bar, boostEditor(m, bChanged, 'me'), volEditor('me', bt.active, renderBMe), sinceRow('me', bt.active, renderBMe));
   // 詳細（条件があるものだけ）
   const fr = m.fresh === undefined ? bt.turn === 1 : !!m.fresh, parts = [];
   if (m.mega_done) parts.push('メガ済'); if (m.locked) parts.push('こだわり中'); if (fr) parts.push('出たばかり');
@@ -1997,7 +2021,7 @@ function renderBOpp() {
     const bar = barEl(o.hp_pct / 100);
     const forms = megaForms(o.name);
     box.append(h('div', { class: 'brow' }, f2('場のポケモン', actSel), f2('HP（%）', h('span', { class: 'row', style: 'gap:4px;flex-wrap:nowrap' }, oppHpInput(o, bar, 'bOppHp'), h('span', { class: 'mute' }, '%'))),
-      f2('状態', statusSel(o, bChanged)), forms ? f2('メガシンカ', oppFormSel(o, forms)) : ''), bar, boostEditor(o, bChanged), volEditor('opp', bt.oppActive, renderBOpp), sinceRow('opp', bt.oppActive, renderBOpp), movesEditor(o));
+      f2('状態', statusSel(o, bChanged)), forms ? f2('メガシンカ', oppFormSel(o, forms)) : ''), bar, boostEditor(o, bChanged, 'opp'), volEditor('opp', bt.oppActive, renderBOpp), sinceRow('opp', bt.oppActive, renderBOpp), movesEditor(o));
     const L = key => () => (R.meta ? R.meta[key] : []);
     const itEl = h('input', { type: 'text', placeholder: '分かれば', value: o.item || '', autocomplete: 'off', oninput: e => { o.item = e.target.value; bChanged(); } });
     const abEl = h('input', { type: 'text', placeholder: '分かれば', value: o.ability || '', autocomplete: 'off', oninput: e => { o.ability = e.target.value; bChanged(); } });
