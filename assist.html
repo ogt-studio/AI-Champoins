@@ -48,7 +48,7 @@ dialog.ask{border:1px solid var(--line);border-radius:12px;background:var(--card
 .opp{display:grid;grid-template-columns:34px 1fr;gap:6px 10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px}
 .opp .idx{font-weight:700;color:var(--mute);padding-top:4px}
 .opp .f{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.opp input.nm{width:200px} .opp input.mv{width:150px} .opp input.it{width:170px}
+.opp input.nm{width:200px}
 .ac{position:relative;display:inline-block}
 .acp{position:absolute;left:0;top:100%;z-index:30;min-width:100%;max-height:260px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);margin-top:2px}
 .acp[hidden]{display:none}
@@ -58,9 +58,6 @@ dialog.ask{border:1px solid var(--line);border-radius:12px;background:var(--card
 details.cond{margin-top:4px;font-size:13px}
 details.cond summary{cursor:pointer;color:var(--mute)}
 details.cond .bx{display:flex;gap:10px;flex-wrap:wrap;padding:6px 0}
-.fld{display:flex;gap:18px;flex-wrap:wrap}
-.fld .col{min-width:200px}
-.fld label{display:block}
 table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top;font-size:13.5px}
 th{color:var(--mute);font-weight:600;background:var(--soft)}
@@ -253,7 +250,7 @@ button.tg.on{background:var(--accent);color:var(--accent-ink);border-color:var(-
 
   <section class="card">
     <div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">② 相手の6匹</h2><button class="btn" data-oppclear>相手の6匹を全部消す</button></div>
-    <p class="mute">ポケモン名を入力（候補から選べます）。見えた技や持ち物が分かれば入れてください。分からない分は、使用率の高い型を「推定」として使います。</p>
+    <p class="mute">ポケモン名を入力します（候補から選べます）。技や持ち物は、試合が始まって分かったら「対戦中」で入れます。</p>
     <details class="cond viaFile" id="hoBox"><summary>Champions Tools から渡す（選出画面のスクショ読み取り → 相手の6匹）</summary>
       <div class="bx">
         <p class="mute">Champions Tools の「対戦記録」タブで、<b>📷 スクショから読み取る</b>で相手の6匹を入れ、<b>「推奨ツールに渡す」</b>を押すと、この画面が開いて自動で入ります（自分のパーティも一緒に渡せます）。リンクが開けないときは「コピー」して、下に貼り付けてください。</p>
@@ -266,13 +263,8 @@ button.tg.on{background:var(--accent);color:var(--accent-ink);border-color:var(-
     <div class="row"><button class="btn" data-oppclear>相手の6匹を全部消す</button></div>
   </section>
 
-  <section class="card">
-    <h2>③ 場の状態（分かるものだけ）</h2>
-    <div class="fld" id="fieldBox"></div>
-  </section>
-
   <section class="card" id="selCard">
-    <h2>④ 選出の推奨（6匹から3匹と先頭）</h2>
+    <h2>③ 選出の推奨（6匹から3匹と先頭）</h2>
     <p class="mute">自分6匹・相手6匹がそろったら押してください。数秒かかります。値は<b>自作ボットの物差しでの勝ちやすさ</b>で、人間の上位に対する強さは未検証です。</p>
     <div class="row">
       <button class="btn pri" id="selRun">選出を推奨する</button>
@@ -398,9 +390,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=0d70a9a0', location.href).href;
+    const url = new URL('bundle.json?v=9c7acf73', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=0d70a9a0');
+      const w = new Worker('pyworker.js?v=9c7acf73');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -546,24 +538,6 @@ function showTab(t) {
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 /* ---------------------------------------------------------------- 状態・ランクの入力欄（自分・相手で共通） */
-function condEditor(obj) {
-  const sum = () => {
-    const parts = [];
-    if (obj.status) parts.push(STATUS.find(s => s[0] === obj.status)[1]);
-    for (const [k, n] of BOOST) if (obj.boosts && obj.boosts[k]) parts.push(n + (obj.boosts[k] > 0 ? '+' : '') + obj.boosts[k]);
-    if (obj.ability_on) parts.push('特性発動中');
-    return parts.length ? '：' + parts.join('・') : '';
-  };
-  const label = h('span', {}, '状態・ランク' + sum());
-  const st = h('select', { onchange: e => { obj.status = e.target.value; label.textContent = '状態・ランク' + sum(); touch(); } },
-    STATUS.map(([v, n]) => h('option', { value: v, selected: obj.status === v }, n)));
-  const bs = BOOST.map(([k, n]) => h('label', {}, n, ' ',
-    h('select', { onchange: e => { obj.boosts = obj.boosts || {}; const v = +e.target.value; if (v) obj.boosts[k] = v; else delete obj.boosts[k]; label.textContent = '状態・ランク' + sum(); touch(); } },
-      Array.from({ length: 13 }, (_, i) => i - 6).map(v => h('option', { value: v, selected: ((obj.boosts || {})[k] || 0) === v }, (v > 0 ? '+' : '') + v)))));
-  const ab = h('label', {}, h('input', { type: 'checkbox', checked: !!obj.ability_on, onchange: e => { obj.ability_on = e.target.checked; label.textContent = '状態・ランク' + sum(); touch(); } }), ' 特性が発動中（いかく・アナライズ等）');
-  return h('details', { class: 'cond' }, h('summary', {}, label), h('div', { class: 'bx' }, h('label', {}, '状態異常 ', st), bs, ab));
-}
-
 /* ---------------------------------------------------------------- ① 自分の6匹 */
 function spText(sp) { const t = Object.entries(sp || {}).filter(([, v]) => v).map(([k, v]) => SP_ABBR[k] + v); return t.length ? t.join(' ') : '振りなし'; }
 function statsText(st) { return ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].map(k => SP_ABBR[k] + ' ' + st[k]).join('　'); }
@@ -580,7 +554,7 @@ function renderMe() {
       h('div', { class: 'stats' }, statsText(st), '　（能力ポイント ', spText(m.sp), '）'),
       h('div', {}, m.moves_ja.map(n => h('span', { class: 'chip' }, n))),
       m.mega_name ? h('label', { class: 'note' }, h('input', { type: 'checkbox', checked: !!m.mega, onchange: e => { m.mega = e.target.checked; touch(); renderMe(); } }), ' メガシンカ後の姿で計算する') : '',
-      condEditor(m));
+      );
     box.append(card);
   });
 }
@@ -743,20 +717,11 @@ function renderOpp() {
     const L = key => () => (R.meta ? R.meta[key] : []);
     const nameEl = h('input', { type: 'text', class: 'nm', placeholder: 'ポケモン名', value: o.name, autocomplete: 'off', oninput: e => { o.name = e.target.value; upd(); touch(); } });
     const nameIn = autocomplete(nameEl, L('species'), v => { o.name = v; upd(); touch(); }, '#oppRows input.nm');
-    const mvIns = o.moves.map((mv, k) => {
-      const el = h('input', { type: 'text', class: 'mv', placeholder: '見えた技' + (k + 1), value: mv, autocomplete: 'off', oninput: e => { o.moves[k] = e.target.value; touch(); } });
-      return autocomplete(el, L('moves'), v => { o.moves[k] = v; touch(); });
-    });
-    const itEl = h('input', { type: 'text', class: 'it', placeholder: '持ち物（分かれば）', value: o.item, autocomplete: 'off', oninput: e => { o.item = e.target.value; touch(); } });
-    const itIn = autocomplete(itEl, L('items'), v => { o.item = v; touch(); });
-    const mega = h('select', { onchange: e => { o.mega = e.target.value; touch(); } },
-      [['auto', 'メガ: 自動（持ち物から）'], ['true', 'メガシンカ後で計算'], ['false', 'メガしない（通常の姿）']].map(([v, n]) => h('option', { value: v, selected: o.mega === v }, n)));
     const clear = h('button', { class: 'mini', onclick: () => { S.opp[i] = blankOpp(); touch(); renderOpp(); } }, '消す');
-    box.append(h('div', { class: 'opp' }, h('div', { class: 'idx' }, i + 1),
-      h('div', {}, h('div', { class: 'f' }, nameIn, hint, itIn, mega, clear), h('div', { class: 'f', style: 'margin-top:4px' }, mvIns), condEditor(o))));
+    box.append(h('div', { class: 'opp' }, h('div', { class: 'idx' }, i + 1), h('div', {}, h('div', { class: 'f' }, nameIn, hint, clear))));
   });
 }
-/* 相手の6匹を全部消す（試合の準備の ②・④ のボタン）。入力があるときだけ確認する */
+/* 相手の6匹を全部消す（試合の準備の ②・③ のボタン）。入力があるときだけ確認する */
 async function clearOppAll(ask) {
   if (ask && S.opp.some(o => o.name.trim()) && !(await askYesNo('相手の6匹の入力を全部消します。よろしいですか？'))) return false;
   S.opp = Array.from({ length: 6 }, blankOpp);
@@ -768,24 +733,6 @@ async function clearOppAll(ask) {
   return true;
 }
 document.querySelectorAll('[data-oppclear]').forEach(btn => { btn.onclick = async () => { if (await clearOppAll(true)) toast('相手の6匹を消しました。'); }; });
-
-/* ---------------------------------------------------------------- ③ 場 */
-function renderField(sel) {
-  if (!sel) { renderField('#fieldBox'); renderBField(); return; }
-  if (sel === '#bFieldBox') { renderBField(); return; }   // 対戦中の上の1行は別の作り（プルダウン中心）
-  const f = S.field, box = $(sel); box.replaceChildren();
-  const sel1 = (key, opts) => h('select', { onchange: e => { f[key] = e.target.value; touch(); renderField(sel === '#fieldBox' ? '#bFieldBox' : '#fieldBox'); } }, opts.map(([v, n]) => h('option', { value: v, selected: f[key] === v }, n)));
-  const chk = (obj, key, label) => h('label', {}, h('input', { type: 'checkbox', checked: !!obj[key], onchange: e => { obj[key] = e.target.checked; touch(); } }), ' ' + label);
-  const HZ = [['stealthrock', 'ステルスロック'], ['stickyweb', 'ねばねばネット']];
-  f.me = f.me || {}; f.opp = f.opp || {};
-  const spk = o => h('div', {}, h('label', {}, 'まきびし ', h('select', { onchange: e => { o.spikes = +e.target.value; touch(); } }, [0, 1, 2, 3].map(v => h('option', { value: v, selected: (o.spikes || 0) === v }, v)))), ' ', h('label', {}, 'どくびし ', h('select', { onchange: e => { o.toxicspikes = +e.target.value; touch(); } }, [0, 1, 2].map(v => h('option', { value: v, selected: (o.toxicspikes || 0) === v }, v)))));
-  box.append(
-    h('div', { class: 'col' }, h('label', {}, '天候 ', sel1('weather', [['', 'なし'], ['Sun', 'はれ'], ['Rain', 'あめ'], ['Sand', 'すなあらし'], ['Snow', 'ゆき']])),
-      h('label', {}, 'フィールド ', sel1('terrain', [['', 'なし'], ['Electric', 'エレキフィールド'], ['Grassy', 'グラスフィールド'], ['Misty', 'ミストフィールド'], ['Psychic', 'サイコフィールド']])),
-      chk(f, 'trick_room', 'トリックルーム'), chk(f, 'gravity', 'じゅうりょく')),
-    h('div', { class: 'col' }, h('b', {}, '自分の場'), SIDE.concat(HZ).map(([k, n]) => chk(f.me, k, n)), spk(f.me)),
-    h('div', { class: 'col' }, h('b', {}, '相手の場'), SIDE.concat(HZ).map(([k, n]) => chk(f.opp, k, n)), spk(f.opp)));
-}
 
 /* ---------------------------------------------------------------- 確定情報 */
 function buildReq() {
@@ -938,7 +885,7 @@ async function loadMismatchList() {
 }
 
 
-/* ---------------------------------------------------------------- ④ 選出の推奨 */
+/* ---------------------------------------------------------------- ③ 選出の推奨 */
 const heat = p => { const a = Math.min(0.65, Math.abs(p - 50) / 50 * 0.9); return 'background:' + (p >= 50 ? 'rgba(18,160,110,' : 'rgba(210,60,50,') + a + ')'; };
 let selSeed = 0;
 async function runSelect(reseed) {
@@ -1036,17 +983,20 @@ function boostEditor(o, onChange) {
   draw(false); return box;
 }
 
-/* ---- 場の状態（上の1行）。準備タブの「③ 場の状態」と同じ S.field を直す */
+/* ---- 場の状態（上の1行）。S.field を直す */
 const FX = SIDE.concat([['stealthrock', 'ステルスロック'], ['stickyweb', 'ねばねばネット']]);
 function fxText(o) {
-  const p = FX.filter(([k]) => o[k]).map(([, n]) => n);
+  const p = FX.filter(([k]) => o[k]).map(([k, n]) => SCREEN_KEYS.includes(k) ? n + '(あと' + screenLeft(o[k]) + ')' : n);
   if (o.spikes) p.push('まきびし' + o.spikes); if (o.toxicspikes) p.push('どくびし' + o.toxicspikes);
   return p.length ? p.join('・') : 'なし';
 }
 function fxPicker(title, o, after) {
   const sum = h('summary', {}, fxText(o)), upd = () => { sum.textContent = fxText(o); after(); };
   const panel = h('div', { class: 'ddp' },
-    FX.map(([k, n]) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { o[k] = e.target.checked; upd(); } }), n)),
+    FX.map(([k, n]) => SCREEN_KEYS.includes(k)
+      ? h('label', { class: 'chk' }, n + ' ', h('select', { 'aria-label': n + 'の残りターン', onchange: e => { o[k] = +e.target.value || false; upd(); } },
+        [0, 1, 2, 3, 4, 5, 6, 7, 8].map(v => h('option', { value: v, selected: screenLeft(o[k]) === v }, v ? 'あと' + v : 'なし'))))
+      : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!o[k], onchange: e => { o[k] = e.target.checked; upd(); } }), n)),
     h('div', { class: 'sub2' },
       h('label', {}, 'まきびし ', h('select', { onchange: e => { o.spikes = +e.target.value; upd(); } }, [0, 1, 2, 3].map(v => h('option', { value: v, selected: (o.spikes || 0) === v }, v)))),
       h('label', {}, 'どくびし ', h('select', { onchange: e => { o.toxicspikes = +e.target.value; upd(); } }, [0, 1, 2].map(v => h('option', { value: v, selected: (o.toxicspikes || 0) === v }, v))))));
@@ -1055,7 +1005,7 @@ function fxPicker(title, o, after) {
 function renderBField() {
   const f = S.field, box = $('#bFieldBox'); box.replaceChildren();
   f.me = f.me || {}; f.opp = f.opp || {};
-  const after = () => { bChanged(); renderField('#fieldBox'); };
+  const after = () => { bChanged(); };
   const chk = (key, label) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!f[key], onchange: e => { f[key] = e.target.checked; after(); } }), label);
   box.append(
     f2('天候', selectOf([['', 'なし'], ['Sun', 'はれ'], ['Rain', 'あめ'], ['Sand', 'すなあらし'], ['Snow', 'ゆき']], f.weather || '', v => { f.weather = v; after(); })),
@@ -1089,6 +1039,7 @@ function renderBTop() {
 }
 function nextTurn() {
   S.battle.turn += 1; S.me.forEach(m => { m.fresh = false; }); S.opp.forEach(o => { o.fresh = false; });
+  tickScreens(); [S.me[S.battle.active], S.opp[S.battle.oppActive]].forEach(m => { if (m) tickVol(m); });
   R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1; renderBattle(); touch();
   toast('ターン' + S.battle.turn + 'へ。変わったところ（HP・ポケモン・ランク・見えた技）を直してください。');
   if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true);
@@ -1217,9 +1168,9 @@ function renderExport() {
 }
 async function newBattle() {
   const unsaved = (S.battle.history || []).length && !S.battle.exported ? 'この試合は、まだ「試合を記録に残す」をしていません（残す場合は、いったん「やめる」を押して、先に残してください）。\n\n' : '';
-  if (!(await askYesNo(unsaved + '新しい試合を始めます。自分のHP・状態・ランクを元に戻し、相手の6匹（名前・見えた技・持ち物）も全部消して、ターン1から始めます。自分のパーティは残ります。よろしいですか？'))) return;
+  if (!(await askYesNo(unsaved + '新しい試合を始めます。自分のHP・状態・ランクを元に戻し、相手の6匹（名前・見えた技・持ち物）と場の状態も全部消して、ターン1から始めます。自分のパーティは残ります。よろしいですか？'))) return;
   S.me.forEach(m => { delete m.hp; m.mega_done = false; m.locked = ''; m.fresh = false; m.status = ''; m.boosts = {}; m.since = []; m.vol = {}; m.last = ''; });
-  S.opp = Array.from({ length: 6 }, blankOpp);
+  S.opp = Array.from({ length: 6 }, blankOpp); S.field = defaults().field;
   R.rec = null; R.recStale = false; R.exp = null; renderExport();
   S.battle = Object.assign(blankBattle(), { limit: S.battle.limit });
   if (S.me[0]) S.me[0].fresh = true;
@@ -1319,16 +1270,51 @@ function volEditor(s, i, redraw) {
   return box;
 }
 /* ---- 確定したターンから、効果の残りを進め、新しい効果を付ける。戻り値は画面に出す知らせ */
+function tickVol(o) {             // ターンが1つ終わった分を引く
+  Object.keys(o.vol || {}).forEach(k => {
+    const v = o.vol[k];
+    if (Array.isArray(v)) { if (v[0] <= 1) delete o.vol[k]; else o.vol[k] = [v[0] - 1, v[1]]; }
+    else if (v !== true) { if (v <= 1) delete o.vol[k]; else o.vol[k] = v - 1; }
+  });
+}
+/* ---- 壁と設置技（S.field.me / opp）。壁は残りターン。ターンの結果の技から付け、消す技で消す */
+const SCREEN_MOVES = { 'リフレクター': 'reflect', 'ひかりのかべ': 'light_screen', 'オーロラベール': 'aurora_veil' };
+const HAZARD_MOVES = { 'ステルスロック': 'stealthrock', 'まきびし': 'spikes', 'どくびし': 'toxicspikes', 'ねばねばネット': 'stickyweb' };
+const SCREEN_KEYS = Object.values(SCREEN_MOVES), HAZARD_KEYS = Object.values(HAZARD_MOVES), HAZARD_MAX = { spikes: 3, toxicspikes: 2 };
+const BREAKERS = { 'かわらわり': 'Ghost', 'サイコファング': 'Dark' };    // 壁を壊す技 → 効かないタイプ
+const screenLeft = v => v === true ? 4 : (v || 0);
+const fieldOf = s => (S.field[s] = S.field[s] || {});
+function tickScreens() {
+  SIDES.forEach(s => { const o = fieldOf(s); SCREEN_KEYS.forEach(k => { const n = screenLeft(o[k]); if (!n) return; if (n <= 1) delete o[k]; else o[k] = n - 1; }); });
+}
+function applyFieldMoves(r, f, V, used) {
+  tickScreens();
+  const said = [], place = s => s === 'me' ? '自分の場' : '相手の場';
+  const clear = (s, keys) => {
+    const o = fieldOf(s), had = keys.filter(k => o[k]);
+    had.forEach(k => delete o[k]);
+    if (had.length) said.push(place(s) + 'の' + had.map(k => FX.find(x => x[0] === k)[1]).join('・') + 'が消えた');
+  };
+  (r.order === 'opp' ? ['opp', 'me'] : ['me', 'opp']).forEach(s => {
+    const n = used[s]; if (!n) return;
+    const t = OTHER[s], hit = f.hit[t], types = hit === null ? [] : monInfo(t, hit).types;
+    const screen = SCREEN_MOVES[n], hazard = HAZARD_MOVES[n];
+    if (screen) {
+      const left = (monInfo(s, V[s].A).item === 'ひかりのねんど' ? 8 : 5) - 1;
+      fieldOf(s)[screen] = left; said.push(place(s) + 'に' + n + '（あと' + left + '）');
+    } else if (hazard) {
+      const o = fieldOf(t); o[hazard] = HAZARD_MAX[hazard] ? Math.min(HAZARD_MAX[hazard], (o[hazard] || 0) + 1) : true;
+      said.push(place(t) + 'に' + n);
+    } else if (n === 'こうそくスピン') { if (hit !== null && !types.includes('Ghost')) clear(s, HAZARD_KEYS); }
+    else if (n === 'きりばらい') { clear(t, SCREEN_KEYS.concat(HAZARD_KEYS)); clear(s, HAZARD_KEYS); }
+    else if (n === 'おかたづけ') { clear(s, HAZARD_KEYS); clear(t, HAZARD_KEYS); }
+    else if (BREAKERS[n]) { if (hit !== null && !types.includes(BREAKERS[n])) clear(t, SCREEN_KEYS); }
+  });
+  return said;
+}
 function applyEffects(r, f, V, used) {
   const said = [], stays = (s, i) => V[s].Y === i && V[s].end > 0;
-  SIDES.forEach(s => {                       // ターンが終わった分を引く
-    const o = monOf(s, V[s].A);
-    Object.keys(o.vol || {}).forEach(k => {
-      const v = o.vol[k];
-      if (Array.isArray(v)) { if (v[0] <= 1) delete o.vol[k]; else o.vol[k] = [v[0] - 1, v[1]]; }
-      else if (v !== true) { if (v <= 1) delete o.vol[k]; else o.vol[k] = v - 1; }
-    });
-  });
+  SIDES.forEach(s => tickVol(monOf(s, V[s].A)));
   SIDES.forEach(s => {
     const rule = VOL_MOVES[used[s]]; if (!rule) return;
     const [k, where, turns] = rule, t = where === 'self' ? s : OTHER[s];
@@ -1357,7 +1343,7 @@ function turnFlow(r) {
 /* ---- 技以外のHPの増減。量が決まっているもの（たべのこし・どく・もうどく等）は、ここで差し引いて、技のダメージだけを推定に使う。
    frac = 最大HPに対する割合（＋は回復）。eot = ターン終了時（場に残っているポケモンだけに起きる） */
 const RESID = [
-  { k: 'leftovers', ja: 'たべのこし', frac: 1 / 16, eot: true }, { k: 'sludge', ja: 'くろいヘドロ', frac: 1 / 16, eot: true },
+  { k: 'leftovers', ja: 'たべのこし', frac: 1 / 16, eot: true },
   { k: 'grassy', ja: 'グラスフィールド', frac: 1 / 16, eot: true }, { k: 'poisonheal', ja: 'ポイズンヒール', frac: 1 / 8, eot: true },
   { k: 'brn', ja: 'やけど', frac: -1 / 16, eot: true }, { k: 'psn', ja: 'どく', frac: -1 / 8, eot: true }, { k: 'tox', ja: 'もうどく', frac: -1 / 16, eot: true },
   { k: 'sand', ja: 'すなあらし', frac: -1 / 16, eot: true }, { k: 'leech', ja: 'やどりぎのタネ', frac: -1 / 8, eot: true },
@@ -1620,6 +1606,14 @@ function confirmResult() {
     return list;
   };
   const sinceT = { me: defSince('me'), opp: defSince('opp') };
+  const fieldAtHit = JSON.parse(JSON.stringify(r.before.field));
+  SIDES.forEach(s => {                       // s = 技が当たる側
+    const by = OTHER[s], mine = moveJa(r, s), foes = moveJa(r, by);
+    if (!foes) return;
+    const o = fieldAtHit[s] = fieldAtHit[s] || {}, screen = SCREEN_MOVES[mine];
+    if (screen) { if (r.order === s) o[screen] = true; else if (!r.order) unsure[s] = true; }
+    if (BREAKERS[foes]) SCREEN_KEYS.forEach(k => delete o[k]);
+  });
   const rec = ({ turn: r.turn, my_idx: r.meIdx, opp_name: o.name, my_move: myMove, opp_move: oppJa,
     order: (myMove && oppJa) ? r.order : '', my_kind: r.myKind, opp_kind: r.oppKind,
     me_start_hp: r.before.me_hp, opp_start_pct: r.before.opp_pct,
@@ -1629,7 +1623,7 @@ function confirmResult() {
     my_crit: r.myCrit, opp_crit: r.oppCrit, my_hits: hitsRec('me'), opp_hits: hitsRec('opp'), my_recoil: recoil.me, opp_recoil: recoil.opp,
     skip_dmg_to_me: r.skipMe || tm.unknown || !!V.me.why || !!unsure.me, skip_dmg_to_opp: r.skipOpp || to.unknown || !!V.opp.why || !!unsure.opp, opp_approx: V.opp.derived,
     me_since: atk.me, opp_since: atk.opp, me_target_since: sinceT.me, opp_target_since: sinceT.opp,
-    me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: r.before.field,
+    me_status: r.before.me_status, me_boosts: r.before.me_boosts, opp_status: r.before.opp_status, opp_boosts: r.before.opp_boosts, field: fieldAtHit,
     me_mega: r.before.me_mega || r.megaMe, opp_mega: r.before.opp_mega || r.megaOpp,
     reco: (R.turn && R.turn.res && R.turn.res.recommend && !R.turnStale) ? { label: R.turn.res.recommend.label, value: R.turn.res.recommend.value } : null });
   bt.history = (bt.history || []).concat([rec]).slice(-40);
@@ -1682,7 +1676,7 @@ function confirmResult() {
     }
   });
   SIDES.forEach(s => { if (V[s].Y !== V[s].A || V[s].end <= 0) { const A = monOf(s, V[s].A); A.vol = {}; A.last = ''; } });
-  const effects = applyEffects(r, f, V, used);
+  const effects = applyEffects(r, f, V, used).concat(applyFieldMoves(r, f, V, used));
   if (used.me && V.me.Y === V.me.A && V.me.end > 0 && CHOICE.includes(m.item)) m.locked = r.myMove;      // こだわりの持ち物は、使った技だけになる
   R.res = null; R.turn = null; R.turnStale = false; R.turnTok = (R.turnTok || 0) + 1;
   if (learned.length) renderOpp();
@@ -2029,7 +2023,7 @@ function renderTurnOut() {
 
 /* ---------------------------------------------------------------- 起動 */
 async function init() {
-  renderMe(); renderPartySel(); renderOpp(); renderField();
+  renderMe(); renderPartySel(); renderOpp(); renderBField();
   await MODE;
   try {
     const m = await api('/api/meta'); R.meta = m; if (!LOCAL) $('#ver').textContent = m.version;
