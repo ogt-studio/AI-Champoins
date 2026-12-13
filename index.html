@@ -476,7 +476,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 <body>
 <div class="top"><div class="in"><h1>Champions Tools</h1>
   <nav class="tabs"><button data-tab="calc" id="tab-calc">ダメージ計算</button><button data-tab="party" id="tab-party">パーティ構築</button><button data-tab="ai" id="tab-ai">AI相談</button><button data-tab="log" id="tab-log">対戦記録</button><button data-tab="assist" id="tab-assist">AI推奨</button></nav>
-  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 00:22</span></div></div>
+  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 00:32</span></div></div>
 <div class="view" id="v-calc" hidden>
 <div class="vbar"><span class="t">ダメージ計算</span><span class="sp"></span>
   <button id="apreset" title="左右の能力ポイントを全て0に">能力P 全て0</button>
@@ -647,7 +647,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 #v-log .blhide{display:none}
 </style>
 <style>#v-assist iframe{width:100%;border:0;display:block;background:transparent}</style>
-<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=74378787" title="AI推奨（選出・ターンの推奨）"></iframe></div>
+<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=49309f44" title="AI推奨（選出・ターンの推奨）"></iframe></div>
 <script>
 (function(){
   var fr=document.getElementById('assistFrame');
@@ -1737,13 +1737,53 @@ function init(){
   $('aiClear').addEventListener('click',()=>{if(S.busy)return;S.turns=[];$('aiLog').innerHTML='';status('')});
   const nt=$('aiNotice');$('aiSend').disabled=true;nt.hidden=false;nt.textContent='Claudeとの接続を確認しています…';
   (async()=>{let s=null;try{if(window.claude&&window.claude.use)s=await window.claude.use('sample')}catch(e){s=null}
-    if(!s){nt.hidden=false;nt.textContent='この画面ではClaudeに相談できません。Claudeのアーティファクトとして開いたときだけ使えます（オフライン用HTMLや他のブラウザで開いた場合は使えません）。';$('aiSend').disabled=true;return}
+    if(!s){copyMode();return}
     S.sample=s;let caps=null;try{caps=await s.limits()}catch(e){}
     S.tools=!!(caps&&caps.tools&&caps.tools.maxCount>=TOOLS.length);
     if(caps&&caps.modelTiers&&caps.modelTiers.indexOf('complex')<0){const o=[...$('aiTier').options].find(x=>x.value==='complex');if(o)o.remove()}
     nt.hidden=S.tools;if(!S.tools){nt.hidden=false;nt.textContent='この環境では計算ツールが使えないため、数値の確認なし（推測のみ）の回答になります。'}
     $('aiSend').disabled=false;})();
   renderCtx();}
+/* Claude の中で開いていない画面（GitHub Pages など）では、ページの中から Claude に聞けない。
+   代わりに、質問と前提データ（パーティなど）をまとめてコピーして、claude.ai で聞いてもらう（D-083）。
+   scripts/make_web.py が、Champions Tools の「AI相談」の中へ差し込む（$・buildContext・status・addBubble・esc を使う）。 */
+const COPY_RULES=`あなたは、ポケモンチャンピオンズ(Regulation M-D)のパーティ構築の相談役です。下の「前提データ」（自分のツールの登録内容）を踏まえて、日本語で答えてください。
+1. Regulation M-D で使えるか確かでないポケモン・持ち物・技と、確かめていないダメージの数値は、断定せず【推測】と付けてください。
+2. 使用率や流行は、分からなければ断定しないでください。
+3. 最初に結論を3〜5行、その後に候補ごとの「役割／理由／懸念」。目安1000字前後。
+4. 登録してある型（持ち物・技・能力ポイント）は尊重し、変える提案には理由を付けてください。`;
+function copyText(t){
+  const old=()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();if(!ok)throw new Error('copy');};
+  if(!navigator.clipboard||!navigator.clipboard.writeText)return new Promise(r=>r(old()));
+  return navigator.clipboard.writeText(t).catch(old);
+}
+async function copyAsk(){
+  const q=$('aiInput').value.trim();
+  if(!q){status('質問を入力してください（上の例を押しても入ります）',true);$('aiInput').focus();return}
+  if(!window.PB){status('ボックスを読み込めません',true);return}
+  const text=COPY_RULES+'\n\n'+buildContext()+'\n## 質問\n'+q+'\n';
+  const link='<a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai を開く</a>';
+  try{await copyText(text);
+    addBubble('a','<p>「'+esc(q)+'」と、パーティの内容をコピーしました。'+link+' → 入力欄に貼り付けて（PCは Ctrl+V、スマホは長押し→ペースト）、送ってください。</p>');
+    status('コピーしました');window.open('https://claude.ai/new','_blank','noopener');
+  }catch(e){
+    const b=addBubble('a','<p>自動でコピーできませんでした。下の文を全部選んでコピーし、'+link+' に貼り付けてください。</p>');
+    const a=document.createElement('textarea');a.readOnly=true;a.value=text;a.rows=8;a.style.width='100%';b.appendChild(a);a.focus();a.select();
+    status('コピーできませんでした',true);
+  }
+}
+function copyMode(){
+  const nt=$('aiNotice'),send=$('aiSend'),inp=$('aiInput');
+  nt.hidden=false;nt.textContent='この画面の中では回答できません。下のボタンを押すと、質問とパーティの内容をまとめてコピーして claude.ai を開きます。開いた画面に貼り付けて送ってください。';
+  send.textContent='コピーしてClaudeを開く';send.disabled=false;
+  $('aiStop').hidden=true;$('aiClear').hidden=true;$('aiTier').hidden=true;
+  inp.placeholder='質問を入力（Ctrl+Enter でコピー）';
+  const head=document.querySelector('#aiChatCard h2 .mini');if(head)head.textContent='ボックス・パーティの内容は、質問と一緒にコピーされます';
+  const foot=document.querySelector('#aiChatCard .btnrow + .mini');   // アーティファクト版向けの注意書きは、ここでは当てはまらない
+  if(foot)foot.textContent='回答は claude.ai で、あなたのClaudeの利用枠を使って出ます。このツールのダメージ計算は使われないので、数値は「ダメージ計算」タブで確かめてください。';
+  send.addEventListener('click',copyAsk);
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();copyAsk()}});
+}
 window.AI={refresh:renderCtx,tools:TOOLS,_md:md,_ctx:buildContext};
 init();
 })();

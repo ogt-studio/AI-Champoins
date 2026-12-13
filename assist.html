@@ -19,7 +19,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Yu Gothic UI
 header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 header h1{font-size:17px;margin:0}
 header .ver{color:var(--mute);font-size:12px}
-nav{display:flex;gap:4px;padding:8px 16px 0;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav{display:flex;gap:4px;padding:8px 16px 0;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:20}
+html{scroll-padding-top:calc(var(--navh, 44px) + 6px)}
 nav button{border:1px solid transparent;border-bottom:none;background:none;color:var(--mute);padding:8px 16px;font:inherit;cursor:pointer;border-radius:8px 8px 0 0}
 nav button.on{background:var(--bg);color:var(--ink);border-color:var(--line);font-weight:700;margin-bottom:-1px}
 main{max-width:1240px;margin:0 auto;padding:14px 16px 60px}
@@ -39,6 +40,7 @@ textarea{width:100%;min-height:70px;font-family:ui-monospace,Consolas,monospace;
 .mon{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--card)}
 .mon .nm{font-weight:700}
 .mon .sub{color:var(--mute);font-size:12.5px}
+@media (max-width:600px){nav{flex-wrap:nowrap;gap:2px;padding:6px 6px 0}nav button{flex:1;padding:9px 2px;font-size:14px;white-space:nowrap}}
 .embedonly{display:none}.embed .embedonly{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.embed .viaFile{display:none}.embed header{display:none}.embed main{padding-top:6px}
 .engine{background:var(--soft);border-bottom:1px solid var(--line);padding:8px 16px;font-size:13px}.engine.bad{background:rgba(214,69,53,.18);color:var(--bad)}
 dialog.ask{border:1px solid var(--line);border-radius:12px;background:var(--card,#fff);color:inherit;max-width:min(92vw,460px);padding:16px}dialog.ask::backdrop{background:rgba(0,0,0,.45)}
@@ -175,7 +177,7 @@ select.rkadd{font-size:13px;padding:2px 6px}
 .bdet .grow{flex:1 1 150px}
 .bdet .grow input{width:100%}
 .errbox{border:1px solid var(--bad);border-radius:8px;padding:6px 10px;margin-bottom:10px;background:var(--card)}
-.bres{position:sticky;top:8px;max-height:calc(100vh - 190px);min-height:260px;overflow:auto;padding:10px 14px;margin-bottom:0}
+.bres{position:sticky;top:calc(var(--navh, 44px) + 8px);max-height:calc(100vh - 190px);min-height:260px;overflow:auto;padding:10px 14px;margin-bottom:0}
 .cardh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}
 .cardh h2{margin:0;font-size:17px}
 .cardh button{margin-left:auto}
@@ -424,9 +426,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=74378787', location.href).href;
+    const url = new URL('bundle.json?v=49309f44', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=74378787');
+      const w = new Worker('pyworker.js?v=49309f44');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -569,7 +571,8 @@ function showTab(t) {
   if (t === 'report') loadMismatchList();
   if (t === 'battle') { renderBattle(); if (!R.infer && (S.battle.history || []).length) runInfer(); if (matchMedia('(pointer:fine)').matches) focusId('bMeHp', true); }
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); window.scrollTo(0, 0); });     // 切り替えた先は、上から見せる
+if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--navh', document.querySelector('nav').offsetHeight + 'px')).observe(document.querySelector('nav'));
 
 /* ---------------------------------------------------------------- 状態・ランクの入力欄（自分・相手で共通） */
 /* ---------------------------------------------------------------- ① 自分の6匹 */
