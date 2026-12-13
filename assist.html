@@ -426,9 +426,9 @@ const LB = {
   start(onStatus) {
     const hc = navigator.hardwareConcurrency || 2;
     const n = Math.max(2, Math.min(this.isMobile ? 3 : 4, hc));     // 集計役1 + 世界を計算する役（n-1）
-    const url = new URL('bundle.json?v=1fbda4e2', location.href).href;
+    const url = new URL('bundle.json?v=11b70fd4', location.href).href;
     for (let i = 0; i < n; i++) {
-      const w = new Worker('pyworker.js?v=1fbda4e2');
+      const w = new Worker('pyworker.js?v=11b70fd4');
       w.onmessage = e => { if (!e.data.id) return; const p = this.pend.get(e.data.id); if (!p) return; this.pend.delete(e.data.id); e.data.ok ? p.res(e.data.value) : p.rej(new Error(e.data.error)); };
       w.onerror = e => { this.pend.forEach(p => p.rej(new Error('計算エンジンを動かせませんでした（' + (e.message || '読み込みエラー') + '）'))); this.pend.clear(); };
       this.ws.push(w);
@@ -524,6 +524,26 @@ const MODE = (async () => {
     $('#ver').textContent = 'スマホ単体モード（この端末で計算）';
   }
 })();
+/* パーティ構築タブの「AIに任せる」（D-087）が、この画面の計算エンジンを借りる。軸の模擬は、手の空いた計算役に分ける */
+window.champsBuild = {
+  options: () => api('/api/build_options'),
+  build: core => api('/api/build', { core }),
+  async rows(members) {
+    await MODE;
+    if (!LOCAL) return Promise.all(members.map(m => api('/api/build_rows', { member: m })));
+    await LB.ready;
+    const out = new Array(members.length); let next = 0;
+    await Promise.all([LB.ws[0]].concat(LB.pool).slice(0, members.length).map(async w => {
+      while (next < members.length) {
+        const k = next++;
+        const r = JSON.parse(await LB.rpc(w, 'call', ['POST', '/api/build_rows', JSON.stringify({ member: members[k] })]));
+        if (r.__error__) throw new Error(r.__error__);
+        out[k] = r;
+      }
+    }));
+    return out;
+  },
+};
 async function api(path, body) {
   await MODE;
   if (LOCAL) return LB.api(path, body);
@@ -1448,6 +1468,24 @@ function monInfo(s, i) {
   const sp = ((R.meta && R.meta.species) || []).find(x => x.ja === m.name);
   return { item: m.item_gone ? '' : (m.item || '').trim(), ability: (m.ability || '').trim(), types: (sp && sp.types) || [] };
 }
+/* ---- 引っ込むと回復する特性。戻り値: 'regen'（最大HPの1/3回復）/ 'natcure'（状態異常が治る）/ 'maybe-…'（特性が未確定）/ '' */
+function leaveKind(s, i, megaNow) {
+  const m = monOf(s, i), names = (R.meta && R.meta.leave_names) || {}, megas = (R.meta && R.meta.leave_mega) || {};
+  if (s === 'me') return names[((m.mega_done || megaNow) && m.mega_ability_ja) || m.ability_ja || ''] || '';
+  const stone = m.item_gone ? '' : (m.item || '').trim(), sp = ((R.meta && R.meta.species) || []).find(x => x.ja === m.name) || {};
+  if ((m.mega_done || megaNow) && stone) return megas[stone] || '';
+  const ab = (m.ability || '').trim();
+  if (ab) return names[ab] || '';
+  return sp.leave || (sp.leave_maybe ? 'maybe-' + sp.leave_maybe : '');
+}
+function slptTurns(s, i) {     // ねむって動けなかったターン数（場に出続けて、ねむりのままだった回数）
+  const hist = S.battle.history || []; let n = 0;
+  for (let k = hist.length - 1; k >= 0; k--) {
+    const h_ = hist[k], same = s === 'me' ? h_.my_idx === i && h_.me_status === 'slp' && h_.me_in == null : h_.opp_name === S.opp[i].name && h_.opp_status === 'slp' && !h_.opp_in;
+    if (!same) break; n++;
+  }
+  return n;
+}
 function toxTurns(s, i) {      // もうどくの何回目か（場に出続けたターン数。引っ込むと数え直し）
   const hist = S.battle.history || []; let n = 1;
   for (let k = hist.length - 1; k >= 0; k--) {
@@ -1830,6 +1868,12 @@ function confirmResult() {
       // 引っ込むポケモン: 技を受けた分と、自分の技の反撃などを引く
       const own = residSum(r, f, s, v.A), left = v.t === v.A ? v.hit : (s === 'me' ? r.before.me_hp : r.before.opp_pct);
       if (v.t === v.A || own) setHp(s, v.A, Math.max(0, Math.min(monMax(s, v.A), Math.round(left + own))));
+      const kind = leaveKind(s, v.A, s === 'me' ? r.megaMe : r.megaOpp), who = (s === 'me' ? '自分の' : '相手の') + monName(s, v.A);
+      if (kind && monHp(s, v.A) > 0) {
+        if (kind === 'regen') { setHp(s, v.A, Math.min(monMax(s, v.A), Math.round(monHp(s, v.A) + Math.floor(monMax(s, v.A) / 3)))); out.push(who + 'はさいせいりょくで回復'); }
+        else if (kind === 'natcure') { if (A.status) { A.status = ''; out.push(who + 'の状態異常はしぜんかいふくで治った'); } }
+        else out.push(who + 'の特性しだいで回復します（' + (kind === 'maybe-regen' ? 'さいせいりょくならHP' : 'しぜんかいふくなら状態') + 'を直してください）');
+      }
       A.boosts = {}; if (s === 'me') A.locked = '';
       setHp(s, v.Y, v.end); Y.boosts = {}; Y.fresh = true;
       if (s === 'me') bt.active = v.Y;
@@ -2133,10 +2177,11 @@ function buildTurnReq() {
   const mons = [];
   S.opp.forEach((o, i) => {
     if (o.seen && o.name.trim()) mons.push({ name: o.name, hp_pct: o.hp_pct, status: o.status || '', boosts: o.boosts || {}, moves_seen: o.moves.filter(x => x.trim()), item: o.item, ability: o.ability || '',
+      tox_turns: o.status === 'tox' ? toxTurns('opp', i) : 0, slept: o.status === 'slp' ? slptTurns('opp', i) : 0,
       mega: !!o.mega_done, fresh: o.fresh, item_gone: !!o.item_gone, active: i === bt.oppActive, since: o.since || [], vol: o.vol || {}, last: o.last || '' });
   });
   return { turn: bt.turn, me: S.me, active: bt.active, brought: bt.brought || [], time_limit: bt.limit, history: bt.history || [],
-    me_state: S.me.map(m => ({ hp: m.hp === undefined || m.hp === '' ? null : m.hp, status: m.status || '', boosts: m.boosts || {}, mega_done: !!m.mega_done, fresh: m.fresh, locked: m.locked || '', since: m.since || [], vol: m.vol || {}, last: m.last || '' })),
+    me_state: S.me.map((m, i) => ({ tox_turns: m.status === 'tox' && i === bt.active ? toxTurns('me', i) : 0, slept: m.status === 'slp' ? slptTurns('me', i) : 0, hp: m.hp === undefined || m.hp === '' ? null : m.hp, status: m.status || '', boosts: m.boosts || {}, mega_done: !!m.mega_done, fresh: m.fresh, locked: m.locked || '', since: m.since || [], vol: m.vol || {}, last: m.last || '' })),
     opp: { preview: S.opp.map(o => o.name), mons }, field: S.field };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));

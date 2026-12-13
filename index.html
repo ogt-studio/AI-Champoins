@@ -476,7 +476,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 <body>
 <div class="top"><div class="in"><h1>Champions Tools</h1>
   <nav class="tabs"><button data-tab="calc" id="tab-calc">ダメージ計算</button><button data-tab="party" id="tab-party">パーティ構築</button><button data-tab="ai" id="tab-ai">AI相談</button><button data-tab="log" id="tab-log">対戦記録</button><button data-tab="assist" id="tab-assist">AI推奨</button></nav>
-  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 11:02</span></div></div>
+  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 22:03</span></div></div>
 <div class="view" id="v-calc" hidden>
 <div class="vbar"><span class="t">ダメージ計算</span><span class="sp"></span>
   <button id="apreset" title="左右の能力ポイントを全て0に">能力P 全て0</button>
@@ -647,7 +647,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 #v-log .blhide{display:none}
 </style>
 <style>#v-assist iframe{width:100%;border:0;display:block;background:transparent}</style>
-<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=1fbda4e2" title="AI推奨（選出・ターンの推奨）"></iframe></div>
+<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=11b70fd4" title="AI推奨（選出・ターンの推奨）"></iframe></div>
 <script>
 (function(){
   var fr=document.getElementById('assistFrame');
@@ -1157,6 +1157,7 @@ window.PB={list(){const L=S.boxes.slice().sort((a,b)=>sortName(a).localeCompare(
   add(m){const n=normMon(Object.assign({},m,{id:uid(),ts:Date.now()}));if(!n)return null;S.boxes.push(n);refresh();return n.id;},
   addParty(name,ids){const p={id:uid(),name:String(name||'パーティ').slice(0,30),note:'',slots:Array.from({length:6},(_,i)=>ids[i]||null)};S.parties.push(p);S.cur=p.id;refresh();return p.id;},
   refresh,state(){return JSON.parse(JSON.stringify({parties:S.parties,cur:S.cur}))},
+  ja(n){return spBy[n]?spBy[n].ja:n},newParty(name,ids,note){const p={id:uid(),name:String(name).slice(0,30),note:String(note||'').slice(0,5000),slots:Array.from({length:6},(_,i)=>ids[i]||null)};S.parties.push(p);S.cur=p.id;refresh();return p.id;},
   replace(boxes,parties){const n=normState({boxes:boxes,parties:parties});if(!n)return;S.boxes=n.boxes;S.parties=n.parties;
     if(!S.parties.some(p=>p.id===S.cur&&p.slots.some(Boolean))){const f=S.parties.find(p=>p.slots.some(Boolean));if(f)S.cur=f.id;else if(!S.parties.some(p=>p.id===S.cur))S.cur=S.parties[0].id;}
     if(S.editId&&!S.boxes.some(b=>b.id===S.editId))S.editId=null;refresh();},
@@ -2367,7 +2368,7 @@ const KEY='champ-tools-tab';
 function showTab(n){const V=['calc','party','ai','log','assist'];if(V.indexOf(n)<0)n='calc';
   V.forEach(v=>{document.getElementById('v-'+v).hidden=n!==v;document.getElementById('tab-'+v).classList.toggle('on',n===v)});
   try{localStorage.setItem(KEY,n)}catch(e){}
-  if(n==='party'&&window.PB)window.PB.refresh();if(n==='ai'&&window.AI)window.AI.refresh();if(n==='log'&&window.BL)window.BL.refresh();if(n==='assist'&&window.assistActivate)window.assistActivate();window.scrollTo(0,0);}
+  if(n==='party'&&window.PB)window.PB.refresh();if(n==='ai'&&window.AI)window.AI.refresh();if(n==='log'&&window.BL)window.BL.refresh();if(n==='assist'&&window.assistActivate)window.assistActivate();if(n==='party'&&window.AB)window.AB.refresh();window.scrollTo(0,0);}
 window.showTab=showTab;
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
 let t='calc';try{t=localStorage.getItem(KEY)||'calc'}catch(e){}
@@ -2602,6 +2603,161 @@ function start() {
 }
 if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
 })(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+/* パーティ構築タブの「AIに任せる」（D-087）。軸にする1〜3匹を選ぶと、残りを組んで、立ち回りの案を出す。
+   計算は「AI推奨」の枠の中の Python（champs/assist/build.py）を借りる。scripts/make_web.py が差し込む。window.PB を使う。 */
+(function(){
+'use strict';
+const party=document.getElementById('party');
+if(!party||!window.PB)return;
+const $=id=>document.getElementById(id);
+function el(tag,attrs,...kids){const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs||{})){if(v===false||v==null)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k==='class')e.className=v;else e.setAttribute(k,v===true?'':v);}
+  for(const c of kids.flat(9))if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(String(c)));
+  return e;}
+const css=document.createElement('style');
+css.textContent='#aiBuild .abpick{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}#aiBuild .abpick button.on{background:var(--acc);color:var(--card);border-color:var(--acc)}'
+ +'#aiBuild .abgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}#aiBuild .abmon{border:1px solid var(--line);border-radius:6px;padding:8px;min-width:0}'
+ +'#aiBuild .abmon b{font-size:14px}#aiBuild h3{font-size:13px;margin:14px 0 4px}#aiBuild ul{margin:4px 0;padding-left:18px}#aiBuild summary{cursor:pointer;font-size:12px;color:var(--sub)}'
+ +'#aiBuild select{max-width:100%}#aiBuild .abmv{margin:4px 0}';
+document.head.append(css);
+
+let picked=[];          // [{key, label, id?, name?}]
+let names=null;         // 登録していないポケモンの候補
+let busy=false;
+const pickBox=el('div',{class:'abpick'}),moreBox=el('div',{class:'abpick'}),
+  nameSel=el('select',{'aria-label':'登録していないポケモンを軸にする',onchange:()=>{const v=nameSel.value;if(!v)return;toggle({key:'name:'+v,label:nameSel.selectedOptions[0].textContent+'（使用率の型）',name:v});nameSel.value='';}}),
+  go=el('button',{class:'pri',onclick:run},'6匹を組む'),status=el('span',{class:'msg'}),out=el('div',{});
+const more=el('details',{},el('summary',{},'ほかの登録ポケモンから選ぶ'),moreBox);
+const card=el('section',{class:'card',id:'aiBuild'},
+  el('h2',{},'AIに任せる（軸を指定して6匹を組む）'),
+  el('div',{class:'mini'},'軸にするポケモンを1〜3匹選ぶと、残りをAIが選んで、選出と立ち回りの案を出します。軸の型は、登録した内容のまま使います。'),
+  pickBox,more,el('div',{class:'btnrow'},nameSel),el('div',{class:'btnrow'},go,status),out);
+party.after(card);
+
+function toggle(x){
+  const i=picked.findIndex(p=>p.key===x.key);
+  if(i>=0)picked.splice(i,1);else if(picked.length>=3){say('軸は3匹までです。',true);return;}else picked.push(x);
+  say('');refresh();
+}
+function say(t,err){status.textContent=t||'';status.className='msg'+(err?' err':'');}
+function chip(x){const on=picked.some(p=>p.key===x.key);return el('button',{class:'sm'+(on?' on':''),'aria-pressed':on?'true':'false',onclick:()=>toggle(x)},x.label);}
+function refresh(){
+  const list=window.PB.list(),st=window.PB.state(),cur=st.parties.find(p=>p.id===st.cur)||st.parties[0];
+  const inParty=new Set((cur&&cur.slots||[]).filter(Boolean)),byId=new Map(list.map(m=>[m.id,m]));
+  const x=m=>({key:m.id,id:m.id,label:window.PB.ja(m.species)+(m.memo?'（'+m.memo.slice(0,8)+'）':'')});
+  picked=picked.filter(p=>!p.id||byId.has(p.id));
+  pickBox.replaceChildren(...(cur&&cur.slots||[]).filter(id=>byId.has(id)).map(id=>chip(x(byId.get(id)))),
+    ...picked.filter(p=>p.name).map(chip));
+  const rest=list.filter(m=>!inParty.has(m.id));
+  moreBox.replaceChildren(...rest.map(m=>chip(x(m))));
+  more.hidden=!rest.length;
+  go.disabled=busy||!picked.length;
+}
+let timer=null;
+new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(refresh,50);}).observe($('slots'),{childList:true});
+new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(refresh,50);}).observe($('blist'),{childList:true});
+
+function engine(){
+  const fr=$('assistFrame');
+  return new Promise((res,rej)=>{
+    const t0=Date.now();
+    (function wait(){
+      const w=fr&&fr.contentWindow;
+      if(w&&w.champsBuild)return res(w.champsBuild);
+      if(Date.now()-t0>60000)return rej(new Error('計算エンジンを読み込めませんでした。ページを開き直してください。'));
+      setTimeout(wait,300);
+    })();
+  });
+}
+async function loadNames(){
+  if(names)return;
+  try{const e=await engine();names=(await e.options()).species;
+    nameSel.replaceChildren(el('option',{value:''},'＋ 登録していないポケモンを軸にする（使用率の型）…'),
+      ...names.slice().sort((a,b)=>a.ja.localeCompare(b.ja,'ja')).map(s=>el('option',{value:s.en},s.ja)));
+    nameSel.hidden=false;refresh();
+  }catch(e){ /* 名前の一覧が無くても、登録ポケモンからは選べる */ }
+}
+nameSel.hidden=true;
+
+async function run(){
+  if(busy||!picked.length)return;
+  busy=true;go.disabled=true;out.replaceChildren();
+  const t0=Date.now();let step='計算エンジンを準備中（初回は1〜2分）';
+  const tick=setInterval(()=>say(step+'… '+Math.round((Date.now()-t0)/1000)+'秒'),500);
+  try{
+    const e=await engine(),list=new Map(window.PB.list().map(m=>[m.id,m]));
+    const members=picked.map(p=>p.id?list.get(p.id):{species:p.name});
+    step='軸の相性を調べています（1分ほど）';
+    const rows=await e.rows(members);
+    rows.forEach((r,i)=>{if(picked[i].id)r.id=picked[i].id;});
+    step='残りの組み合わせを探しています（1分ほど）';
+    const res=await e.build(rows);
+    if(res.errors&&res.errors.length)throw new Error(res.errors.join(' '));
+    clearInterval(tick);say('できました（'+Math.round((Date.now()-t0)/1000)+'秒）');
+    show(res);
+  }catch(err){clearInterval(tick);say('× '+err.message,true);}
+  finally{clearInterval(tick);busy=false;refresh();}
+}
+
+const STAT=['H','A','B','C','D','S'],KEYS=['hp','atk','def','spa','spd','spe'];
+const spText=sp=>KEYS.map((k,i)=>sp[k]?STAT[i]+sp[k]:'').filter(Boolean).join(' ');
+const vsText=a=>a.map(g=>g.name).join('・');
+function monCard(x){
+  const L=x.lines,lines=el('ul',{},
+    el('li',{},'素早さ '+L.speed+(L.outspeeds.length?'：'+L.outspeeds.map(f=>f.name+'('+f.speed+')').join('・')+'より速い':'')),
+    L.ohko.length?el('li',{},'一撃で倒せる: '+L.ohko.map(f=>f.name+'（'+f.move+'）').join('・')):null,
+    L.danger.length?el('li',{},'一撃で倒されることがある: '+L.danger.map(f=>f.name+'（'+f.move+'）').join('・')):null);
+  return el('div',{class:'abmon'},
+    el('div',{},el('b',{},x.species_ja),x.core?el('span',{class:'mini'},' ［軸］'):null,x.mega_ja?el('span',{class:'mini'},' → '+x.mega_ja):null),
+    el('div',{class:'mini'},x.item_ja+' ／ '+x.ability_ja+' ／ '+x.nature_ja),
+    el('div',{class:'mini'},'能力ポイント '+spText(x.sp)),
+    el('div',{class:'abmv'},x.moves_ja.join(' ／ ')),
+    el('ul',{},x.role.map(r=>el('li',{},r))),
+    x.good.length?el('div',{class:'mini'},'任せられる相手: '+vsText(x.good)):null,
+    x.bad.length?el('div',{class:'mini'},'任せたくない相手: '+vsText(x.bad)):null,
+    el('details',{},el('summary',{},'素早さと一撃の目安'),lines),
+    x.alternatives.length?el('details',{},el('summary',{},'代わりの候補'),el('ul',{},x.alternatives.map(a=>
+      el('li',{},a.species_ja+(a.mega_ja?'（'+a.mega_ja+'）':'')+'：'+a.item_ja+' ／ '+a.moves_ja.join('・'))))):null);
+}
+const keyOf=m=>[m.species,m.item||'',m.nature,m.ap.join(','),m.moves.filter(Boolean).slice().sort().join(',')].join('|');
+function save(res,button){
+  const have=new Set(window.PB.list().map(m=>m.id)),ids=[],bad=[];
+  for(const x of res.team){
+    if(x.id&&have.has(x.id)){ids.push(x.id);continue;}
+    const same=window.PB.list().find(m=>keyOf(m)===keyOf(x.pb));      // まったく同じ型が登録済みなら、それを使う
+    if(same){ids.push(same.id);continue;}
+    const id=window.PB.add(Object.assign({memo:'AI構築'},x.pb));
+    if(!id){bad.push(x.species_ja);ids.push(null);continue;}
+    const got=window.PB.list().find(m=>m.id===id);
+    if(x.pb.item&&got.item!==x.pb.item)bad.push(x.species_ja+'の持ち物（'+x.item_ja+'）');
+    ids.push(id);
+  }
+  const core=res.team.filter(x=>x.core).map(x=>x.species_ja).join('・');
+  window.PB.newParty('AI '+core,ids,res.memo);
+  button.disabled=true;
+  say(bad.length?'保存しましたが、次は入れ直してください: '+bad.join('、'):'保存しました。上の「パーティ」で、この6匹が選ばれています（立ち回りはメモ欄）。',bad.length>0);
+  $('party').scrollIntoView({block:'start'});
+}
+function show(res){
+  const saveBtn=el('button',{class:'pri',onclick:e=>save(res,e.currentTarget)},'このパーティを保存する');
+  const names3=a=>a.join(' → ');
+  out.replaceChildren(...[
+    ...(res.warnings||[]).map(w=>el('div',{class:'msg err'},w)),
+    el('h3',{},'基本の選出（先頭から）：'+names3(res.basic.names)+'（相手の見本の'+res.basic.share+'%でいちばん点が高い）'),
+    el('ul',{},res.flow.slice(1).map(f=>el('li',{},f))),
+    res.subs.length?el('h3',{},'相手によって変える選出'):null,
+    res.subs.length?el('ul',{},res.subs.map(s=>el('li',{},'相手に'+s.when.join('・')+'がいるとき: '+names3(s.names)))):null,
+    res.weak.hard.length?el('div',{},'苦手（どの1匹でも1対1が有利にならない）: '+res.weak.hard.join('・')):null,
+    res.weak.thin.length?el('div',{class:'mini'},'対処役が1匹だけ: '+res.weak.thin.map(t=>t.name+'（'+t.by+'）').join('、')):null,
+    el('div',{class:'btnrow'},saveBtn),
+    el('div',{class:'abgrid'},res.team.map(monCard)),
+    el('div',{class:'mini'},'使用率（'+res.built+'に作った表）の相手を想定した、1対1の模擬が元の目安です。受け出しや交代技の価値は入っていません。数戦使って確かめてください。')].filter(Boolean));
+}
+window.AB={refresh(){refresh();loadNames();}};
+refresh();
+})();
 </script>
 </body>
 </html>
