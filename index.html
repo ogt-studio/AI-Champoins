@@ -476,7 +476,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 <body>
 <div class="top"><div class="in"><h1>Champions Tools</h1>
   <nav class="tabs"><button data-tab="calc" id="tab-calc">ダメージ計算</button><button data-tab="party" id="tab-party">パーティ構築</button><button data-tab="ai" id="tab-ai">AI相談</button><button data-tab="log" id="tab-log">対戦記録</button><button data-tab="assist" id="tab-assist">AI推奨</button></nav>
-  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/13 22:03</span></div></div>
+  <span class="sub">Reg M-D / Lv.50 / 能力ポイント方式 / 版 12/15 16:05</span></div></div>
 <div class="view" id="v-calc" hidden>
 <div class="vbar"><span class="t">ダメージ計算</span><span class="sp"></span>
   <button id="apreset" title="左右の能力ポイントを全て0に">能力P 全て0</button>
@@ -647,7 +647,7 @@ button.pri:hover{opacity:.9;background:var(--acc)}
 #v-log .blhide{display:none}
 </style>
 <style>#v-assist iframe{width:100%;border:0;display:block;background:transparent}</style>
-<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=11b70fd4" title="AI推奨（選出・ターンの推奨）"></iframe></div>
+<div class="view" id="v-assist" hidden><iframe id="assistFrame" src="assist.html?v=6dbe7c93" title="AI推奨（選出・ターンの推奨）"></iframe></div>
 <script>
 (function(){
   var fr=document.getElementById('assistFrame');
@@ -2620,7 +2620,7 @@ const css=document.createElement('style');
 css.textContent='#aiBuild .abpick{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}#aiBuild .abpick button.on{background:var(--acc);color:var(--card);border-color:var(--acc)}'
  +'#aiBuild .abgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}#aiBuild .abmon{border:1px solid var(--line);border-radius:6px;padding:8px;min-width:0}'
  +'#aiBuild .abmon b{font-size:14px}#aiBuild h3{font-size:13px;margin:14px 0 4px}#aiBuild ul{margin:4px 0;padding-left:18px}#aiBuild summary{cursor:pointer;font-size:12px;color:var(--sub)}'
- +'#aiBuild select{max-width:100%}#aiBuild .abmv{margin:4px 0}';
+ +'#aiBuild select{max-width:100%}#aiBuild .abmv{margin:4px 0}#aiBuild .abwhy{margin:6px 0;padding:6px 8px;border-left:3px solid var(--acc);font-size:12px}#aiBuild .abwhy div{margin:2px 0}';
 document.head.append(css);
 
 let picked=[];          // [{key, label, id?, name?}]
@@ -2689,7 +2689,7 @@ async function run(){
   try{
     const e=await engine(),list=new Map(window.PB.list().map(m=>[m.id,m]));
     const members=picked.map(p=>p.id?list.get(p.id):{species:p.name});
-    step='軸の相性を調べています（1分ほど）';
+    step='軸の相性を調べています（軸1匹につき2〜3分）';
     const rows=await e.rows(members);
     rows.forEach((r,i)=>{if(picked[i].id)r.id=picked[i].id;});
     step='残りの組み合わせを探しています（1分ほど）';
@@ -2704,6 +2704,48 @@ async function run(){
 const STAT=['H','A','B','C','D','S'],KEYS=['hp','atk','def','spa','spd','spe'];
 const spText=sp=>KEYS.map((k,i)=>sp[k]?STAT[i]+sp[k]:'').filter(Boolean).join(' ');
 const vsText=a=>a.map(g=>g.name).join('・');
+const WHY=[['speed','抜ける'],['offense','倒せる'],['defense','耐える']];
+function whyLines(o){
+  return WHY.map(([k,label])=>o.lines[k].length?el('div',{},label+': '+o.lines[k].join('・')):null);
+}
+function diffLines(o){
+  return [o.lost&&o.lost.length?el('div',{},'今の振り方から失う: '+o.lost.join('／')):null,
+    o.gained&&o.gained.length?el('div',{},'今の振り方より増える: '+o.gained.join('／')):null];
+}
+function optionBox(o,title){
+  return el('div',{class:'abwhy'},el('b',{},title+o.nature_ja+' '+o.sp_text),el('div',{},'素早さの実数値 '+o.speed_value),diffLines(o),whyLines(o));
+}
+function whyBox(w,current){
+  const c=w.chosen;
+  return el('div',{},
+    optionBox(c,w.mine?'今の振り方が届くライン ':current?'調整案 ':'この振り方のねらい '),
+    w.note?el('div',{class:'mini'},w.note):null,
+    w.others.length?el('details',{open:current?true:false},el('summary',{},'ほかの振り方と、届くラインの違い'),w.others.map(o=>optionBox(o,o.kind+'：'))):null);
+}
+function reasonBox(r){
+  if(!r)return null;
+  return el('details',{open:true},el('summary',{},'持ち物と技のねらい'),
+    el('div',{class:'abwhy'},el('div',{},r.item),r.moves.map(m=>el('div',{},m)),
+      r.unused.length?r.unused.map(u=>el('div',{class:'mini'},'入れなかった'+u)):null));
+}
+function suggestBox(list){
+  if(!list)return null;
+  return el('div',{class:'abwhy'},el('b',{},'持ち物・技の入れ替え案（ダメージ計算だけ）'),
+    list.length?list.map(t=>el('div',{},t)):el('div',{},'入れ替えて増える線は見つかりませんでした。'));
+}
+function tuneButton(x){
+  const box=el('div',{}),b=el('button',{class:'sm',onclick:async()=>{
+    b.disabled=true;const t0=Date.now();
+    const tick=setInterval(()=>{b.textContent='調べています… '+Math.round((Date.now()-t0)/1000)+'秒';},500);
+    try{const e=await engine(),w=await e.tune(x.spec);
+      box.replaceChildren(whyBox(Object.assign(w,{mine:!w.changed}),true),suggestBox(w.suggest),
+        el('div',{class:'mini'},'登録した型は変えていません。使う場合は、上のパーティ構築で直してください。'));
+      b.textContent='調べました';
+    }catch(err){b.textContent='× '+err.message;b.disabled=false;}
+    finally{clearInterval(tick);}
+  }},'能力ポイント・持ち物・技の案を調べる（数分）');
+  return el('div',{},b,box);
+}
 function monCard(x){
   const L=x.lines,lines=el('ul',{},
     el('li',{},'素早さ '+L.speed+(L.outspeeds.length?'：'+L.outspeeds.map(f=>f.name+'('+f.speed+')').join('・')+'より速い':'')),
@@ -2714,12 +2756,15 @@ function monCard(x){
     el('div',{class:'mini'},x.item_ja+' ／ '+x.ability_ja+' ／ '+x.nature_ja),
     el('div',{class:'mini'},'能力ポイント '+spText(x.sp)),
     el('div',{class:'abmv'},x.moves_ja.join(' ／ ')),
+    reasonBox(x.reason),
+    x.why?whyBox(x.why):null,
+    !x.why||x.why.mine?tuneButton(x):null,
     el('ul',{},x.role.map(r=>el('li',{},r))),
     x.good.length?el('div',{class:'mini'},'任せられる相手: '+vsText(x.good)):null,
     x.bad.length?el('div',{class:'mini'},'任せたくない相手: '+vsText(x.bad)):null,
     el('details',{},el('summary',{},'素早さと一撃の目安'),lines),
     x.alternatives.length?el('details',{},el('summary',{},'代わりの候補'),el('ul',{},x.alternatives.map(a=>
-      el('li',{},a.species_ja+(a.mega_ja?'（'+a.mega_ja+'）':'')+'：'+a.item_ja+' ／ '+a.moves_ja.join('・'))))):null);
+      el('li',{},a.species_ja+(a.mega_ja?'（'+a.mega_ja+'）':'')+'：'+a.item_ja+' ／ '+a.moves_ja.join('・')+(a.clear?'（選んだ方が点は高い）':'（差は模擬の運の範囲。どちらでもよい）'))))):null);
 }
 const keyOf=m=>[m.species,m.item||'',m.nature,m.ap.join(','),m.moves.filter(Boolean).slice().sort().join(',')].join('|');
 function save(res,button){
@@ -2750,10 +2795,14 @@ function show(res){
     res.subs.length?el('h3',{},'相手によって変える選出'):null,
     res.subs.length?el('ul',{},res.subs.map(s=>el('li',{},'相手に'+s.when.join('・')+'がいるとき: '+names3(s.names)))):null,
     res.weak.hard.length?el('div',{},'苦手（どの1匹でも1対1が有利にならない）: '+res.weak.hard.join('・')):null,
+    res.weak.close.length?el('div',{class:'mini'},'五分（模擬の運で有利にも不利にもなる）: '+res.weak.close.join('・')):null,
     res.weak.thin.length?el('div',{class:'mini'},'対処役が1匹だけ: '+res.weak.thin.map(t=>t.name+'（'+t.by+'）').join('、')):null,
+    res.screens&&res.screens.foes.length?el('div',{},'相手の壁（'+res.screens.foes.join('・')+'など）: '+(res.screens.breakers.length?'壁を壊せるのは'+res.screens.breakers.join('・'):'このパーティには壁を壊す手段がありません')):null,
+    res.screens&&res.screens.setters.length?el('div',{},'壁を張る役: '+res.screens.setters.join('・')+'（先に出して壁を張り、後ろにつなぐ）'):null,
     el('div',{class:'btnrow'},saveBtn),
     el('div',{class:'abgrid'},res.team.map(monCard)),
-    el('div',{class:'mini'},'使用率（'+res.built+'に作った表）の相手を想定した、1対1の模擬が元の目安です。受け出しや交代技の価値は入っていません。数戦使って確かめてください。')].filter(Boolean));
+    el('div',{class:'mini'},'確率は当たった場合の乱数です。調べた範囲: 型の候補'+res.depth.sets+'個、相手'+res.depth.threats+'匹（1匹につき'+res.depth.games+'戦の模擬）、相手チーム'+res.depth.teams+'組。'),
+    el('div',{class:'mini'},'使用率（'+res.built+'に作った表）の相手を想定した、1対1の模擬が元の目安です。交代技で回す価値は入っていません。壁の効き目は見積もりで、こだわりの持ち物の「技が固定される弱さ」は1対1では出ません。')].filter(Boolean));
 }
 window.AB={refresh(){refresh();loadNames();}};
 refresh();
